@@ -129,3 +129,10 @@ a{color:var(--marine);font-weight:650;text-underline-offset:.26em}
   #help-card{max-height:52vh;overflow:auto}
 }
 @media(prefers-reduced-motion:reduce){#loader{transition:none}}
+
+.map-credit{position:fixed;right:var(--gap);bottom:var(--bottom);z-index:2;display:inline-block;padding:4px 6px;border-radius:5px;font-size:11px;line-height:1.18;text-decoration:none;background:#f4f9f6d9;color:#193a43}
+.map-credit:hover,.map-credit:focus-visible{background:#fff;text-decoration:underline}
+.clean .map-credit{right:auto;left:var(--gap);opacity:.86}
+.failed .map-credit{display:none}
+#model-info .refs{display:flex;flex-wrap:wrap;gap:7px 15px}
+@media(max-width:990px){.map-credit{right:5px;bottom:2px;font-size:10px;padding:2px 4px}.dock{bottom:max(var(--bottom),20px)}}

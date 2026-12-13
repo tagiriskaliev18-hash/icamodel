@@ -16,17 +16,20 @@ export const TAU = Math.PI * 2;
    compass orientation nor dimensions constitute survey results. */
 export const FLOOR = [0, 3.6, 7.2, 10.8];
 /* the entrance floor sits one broad flight above the forecourt */
-export const PODIUM = 1.2;
+export const PODIUM = 1.55;
+export const TILT = 23.725 * DEG;
 export const ROOF = 14.4;
 export const ATTIC = 16.2;
 
+// Local frame of the two wings: x is the projected transverse axis;
+// +z faces the planted square. Left-hand room coordinates are BEFORE rotation.
 export const LAYOUT = {
-  rotunda: { r: 10.3, hall: 8.55, core: 1.85, drumTop: 18.2 },
-  block:   { x0: -33.6, x1: -9.4, z0: -7.6, z1: 6.6 },
-  wing:    { az: 41 * DEG, s0: 4.5, s1: 34.2, half: 7.15 },
-  gallery: { a0: 148, a1: 212, r0: 8.55, r1: 16.2, h: 3.78 },
-  entry:   { az: 180, width: 13.8, steps: 8 },
-  site:    { x0: -120, x1: 120, z0: -110, z1: 120 },
+  rotunda: { r: 8.88, hall: 8.55, core: 1.85, drumTop: 18.276 },
+  block:   { x0: -28.81, x1: -8.4, z0: -6.18, z1: 6.18 },
+  wing:    { az: 90*DEG + TILT, s0: 8.4, s1: 28.81, half: 6.18 },
+  gallery: { a0: 148.6, a1: 211.4, r0: 8.55, r1: 11.11, h: 3.48 },
+  entry:   { az: 180, width: 18.4, steps: 9 },
+  site:    { x0: -280, x1: 280, z0: -280, z1: 280 },
 };
 
 /* --------------------------------------------------------------- utilities */
@@ -720,14 +723,14 @@ export function makeMaterials(env) {
     limestone: new THREE.MeshStandardMaterial({
       color: 0xf5f3ed, map: TEX.stone().map, normalMap: travPBR.normalMap,
       normalScale: new THREE.Vector2(.095,.095), roughness: .77, roughnessMap: travPBR.roughnessMap,
-      envMapIntensity: .42,
+      envMapIntensity: .24,
     }),
     sash: new THREE.MeshStandardMaterial({color:0x382d29,roughness:.33,metalness:.57,envMapIntensity:.63}),
     enamel: new THREE.MeshStandardMaterial({color:0x423231,roughness:.21,metalness:.56,envMapIntensity:.71}),
     reveal: new THREE.MeshStandardMaterial({color:0x999383,roughness:.86,envMapIntensity:.34}),
     plaster: new THREE.MeshStandardMaterial({
-      color: 0xf4e2bd, map: plasterT.map, normalMap: travPBR.normalMap, normalScale: new THREE.Vector2(0.24, 0.24),
-      roughness: 0.92, roughnessMap: plasterT.roughness, metalness: 0,
+      color: 0xfff1ec, map: plasterT.map, normalMap: travPBR.normalMap, normalScale: new THREE.Vector2(0.24, 0.24),
+      roughness: 0.92, roughnessMap: plasterT.roughness, metalness: 0, envMapIntensity: .13,
       side: THREE.DoubleSide,
     }),
     plasterWarm: new THREE.MeshStandardMaterial({
@@ -738,11 +741,11 @@ export function makeMaterials(env) {
       roughness: 1.0, roughnessMap: travPBR.roughnessMap, envMapIntensity: 0.52,
     }),
     granite: new THREE.MeshStandardMaterial({
-      color: 0xa67462, map: granitePBR.map, normalMap: granitePBR.normalMap, normalScale: new THREE.Vector2(0.45, 0.45),
+      color: 0xc8887c, map: granitePBR.map, normalMap: granitePBR.normalMap, normalScale: new THREE.Vector2(0.45, 0.45),
       roughness: 1.0, roughnessMap: granitePBR.roughnessMap, metalness: 0.02, envMapIntensity: 0.85,
     }),
     graniteDark: new THREE.MeshStandardMaterial({
-      color: 0x62504b, map: graniteDarkPBR.map, normalMap: graniteDarkPBR.normalMap, normalScale: new THREE.Vector2(0.45, 0.45),
+      color: 0x8c544e, map: graniteDarkPBR.map, normalMap: graniteDarkPBR.normalMap, normalScale: new THREE.Vector2(0.45, 0.45),
       roughness: 1.0, roughnessMap: graniteDarkPBR.roughnessMap, envMapIntensity: 0.65,
     }),
     paver: new THREE.MeshStandardMaterial({
@@ -767,7 +770,7 @@ export function makeMaterials(env) {
     metalDark: new THREE.MeshStandardMaterial({ color: 0x2b2b2d, metalness: 0.85, roughness: 0.42 }),
     metalWhite: new THREE.MeshStandardMaterial({ color: 0xf2f0ea, metalness: 0.35, roughness: 0.45 }),
     chrome: new THREE.MeshStandardMaterial({ color: 0xe4e7ec, metalness: 0.95, roughness: 0.13, envMapIntensity: 1.45 }),
-    roof: new THREE.MeshStandardMaterial({ color: 0x4a4b4d, roughness: 0.9, metalness: 0.1 }),
+    roof: new THREE.MeshStandardMaterial({ color: 0x55545b, map: TEX.stone().map, normalMap: travPBR.normalMap, normalScale:new THREE.Vector2(.15,.15),roughness: .86, metalness: .18,envMapIntensity:.26 }),
     concrete: new THREE.MeshStandardMaterial({
       color: 0xc8c4bc, map: rockPBR.map, normalMap: rockPBR.normalMap, normalScale: new THREE.Vector2(0.35, 0.35),
       roughness: 1.0, roughnessMap: rockPBR.roughnessMap,
@@ -928,8 +931,10 @@ export function makeMaterials(env) {
     pane.emissiveMap=map;
     pane.map=map;
     pane.roughness=.074+.018*i;
-    pane.color.setHex([0x617081,0x536473,0x6c7478,0x4f5b69][i]);
-    pane.opacity=.94;
+    pane.color.setHex([0x4b4651,0x443642,0x564645,0x34303e][i]);
+    pane.opacity=.972;
+    pane.envMapIntensity=.59;
+    pane.clearcoat=.48;
     M['officePane'+i]=pane;
   }
   M.glassDark = new THREE.MeshPhysicalMaterial({
@@ -937,21 +942,22 @@ export function makeMaterials(env) {
     envMapIntensity: 1.4, side: THREE.DoubleSide,
   });
   M.glassBronze = new THREE.MeshPhysicalMaterial({
-    color: 0x493f3a, metalness: 0.78, roughness: 0.052, transparent: true, opacity: 0.89,
-    envMapIntensity: .90, side: THREE.DoubleSide, depthWrite: true,
-    clearcoat: 1, clearcoatRoughness: 0.03, reflectivity: 1,
+    color: 0x2b2434, metalness: 0.78, roughness: 0.085, transparent: true, opacity: 0.951,
+    envMapIntensity: .45, side: THREE.DoubleSide, depthWrite: true,
+    clearcoat: .53, clearcoatRoughness: 0.03, reflectivity: 1,
   });
 
   M.entryGlass = new THREE.MeshPhysicalMaterial({
-    color:0x445769,metalness:.63,roughness:.073,transparent:true,opacity:.81,
+    color:0x2c2229,metalness:.6,roughness:.094,transparent:true,opacity:.907,
     envMapIntensity:1.10,side:THREE.DoubleSide,depthWrite:true,
     clearcoat:.64,clearcoatRoughness:.055,
   });
   M.cornerGlass = new THREE.MeshPhysicalMaterial({
-    color:0x735847,roughness:.049,metalness:.79,envMapIntensity:1.54,
-    clearcoat:.72,clearcoatRoughness:.078,transparent:true,opacity:.84,
+    color:0x896250,roughness:.072,metalness:.63,envMapIntensity:1.05,
+    clearcoat:.61,clearcoatRoughness:.078,transparent:true,opacity:.76,
     side:THREE.DoubleSide,depthWrite:true,
   });
+  M.roof.userData.groundScale=[3.46,3.46];
   for(const key of ['paver','brick','paving']) M[key].userData.groundScale=[4.8,2.4];
   M.asphalt.userData.groundScale=[5,5];
   _cachedEnv = env;
@@ -1190,10 +1196,10 @@ void main() {
 export const TIME_MODES = {
   day: {
     label: 'День',
-    sunEl: 36, sunAz: 224,
-    zenith: 0x135aa1, horizon: 0xaacbeb, ground: 0x9a9a92,
-    sun: 0xfff1df, sunI: 2.98, amb: 0xbcd7ff, ambI: .92,
-    fog: 0xbad0e1, fogD: 0.0048, exposure: .98, cloud: 0.83, haze: 1.0,
+    sunEl: 40, sunAz: 257,
+    zenith: 0x144881, horizon: 0x94c1e8, ground: 0x9a9a92,
+    sun: 0xfff9f1, sunI: 5.31, amb: 0xa5c6fb, ambI: .42,
+    fog: 0xbad0e1, fogD: 0.0038, exposure: 1.045, cloud: 0.074, haze: .85,
     night: false,
   },
   golden: {

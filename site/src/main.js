@@ -36,7 +36,8 @@ renderer.shadowMap.needsUpdate = true;
 renderer.info.autoReset = false;
 let dirty=true;
 const invalidate=()=>{dirty=true;};
-THREE.DefaultLoadingManager.onLoad=()=>{renderer.shadowMap.needsUpdate=true;invalidate();};
+let firstAssetsLoaded=false;
+THREE.DefaultLoadingManager.onLoad=()=>{firstAssetsLoaded=true;renderer.shadowMap.needsUpdate=true;invalidate();};
 THREE.DefaultLoadingManager.onProgress=invalidate;
 window.addEventListener('model-ready',invalidate);
 document.addEventListener('visibilitychange',invalidate);
@@ -76,14 +77,12 @@ function isCameraIndoors(pos) {
   const { x, y, z } = pos;
   if (y < PODIUM - 0.5 || y > PODIUM + 16.5) return false;
   const r = Math.hypot(x, z);
-  if (r <= 10.8) return true;
-  if (r <= LAYOUT.gallery.r1 && Math.abs(x)<8.65 && z > 5 && y <= PODIUM + LAYOUT.gallery.h) return true;
-  const B = LAYOUT.block;
-  if (x >= B.x0 - 0.4 && x <= B.x1 + 0.4 && z >= B.z0 - 0.4 && z <= B.z1 + 0.4) return true;
-  const s = x * _wingSin - z * _wingCos;
-  const t = x * _wingCos + z * _wingSin;
+  if (r <= LAYOUT.rotunda.r) return true;
+  if (r <= LAYOUT.gallery.r1 && Math.abs(x)<5.86 && z > 5 && y <= PODIUM + LAYOUT.gallery.h) return true;
+  const s = Math.abs(x) * _wingSin - z * _wingCos;
+  const t = Math.abs(x) * _wingCos + z * _wingSin;
   const W = LAYOUT.wing;
-  return s >= W.s0 - 0.4 && s <= W.s1 + 0.4 && Math.abs(t) <= W.half + 0.4;
+  return s >= W.s0 - 0.2 && s <= W.s1 - 0.12 && Math.abs(t) <= W.half - .09;
 }
 
 function setMaterialsEnv(envTex) {
@@ -251,7 +250,7 @@ buildInteriorShell(scene, M);
 
 const { flagGroup, spruceBeds } = buildSite(scene, M, nightLights, colliders);
 const season=makeSeason(scene,M,spruceBeds);
-season.set(params.get('season')==='summer' ? 'summer' : 'winter');
+season.set(params.get('season')==='winter' ? 'winter' : 'summer');
 
 const character = buildCharacter();
 character.root.visible = false;
@@ -421,7 +420,21 @@ function saveFrame(){
   capturePending=false;
   const label=controller.getState().view||controller.getState().mode;
   const name=['UMG-Uralsk',label,season.get(),timeKey].join('-')+'.png';
-  canvas.toBlob(blob=>{
+  // Keep the source credit with exported images of the surrounding map.
+  // The camera and controls are untouched and no pixels leave the browser.
+  const shot=document.createElement('canvas');
+  shot.width=canvas.width;shot.height=canvas.height;
+  const ctx=shot.getContext('2d');
+  ctx.drawImage(canvas,0,0);
+  const labelSize=Math.min(18,Math.max(9,Math.round(shot.width/115)));
+  ctx.font=labelSize+'px system-ui, sans-serif';
+  const credit='© OpenStreetMap contributors · openstreetmap.org/copyright';
+  const width=Math.min(ctx.measureText(credit).width+14,shot.width-8);
+  ctx.fillStyle='rgba(15,29,36,.7)';
+  ctx.fillRect(shot.width-width-4,shot.height-labelSize-12,width,labelSize+8);
+  ctx.fillStyle='#f4fcff';ctx.textAlign='right';
+  ctx.fillText(credit,shot.width-11,shot.height-10,width-14);
+  shot.toBlob(blob=>{
     if(!blob){
       $('capture-feedback').textContent='Снимок недоступен.';
       return;
@@ -456,7 +469,7 @@ function syncUI(passedState) {
   const touch=touchDevice();
   views.value=st.view||'';
   $('view-label').textContent=st.tour?'Облёт':walking?'Прогулка':VIEWPOINTS[st.view]?.label||'Свободный полёт';
-  $('view-scope').textContent=(lastIndoor||['lobby','lift','hall','exhibit','meeting'].includes(st.view))?'Интерьер · эскиз':'Реконструкция';
+  $('view-scope').textContent=(lastIndoor||['lobby','lift','hall','exhibit','meeting'].includes(st.view))?'Интерьер · эскиз':st.view==='district'?'Контуры OpenStreetMap':'Реконструкция';
   helpText.textContent=touch
     ? 'Ведите пальцем по сцене для обзора. Двигайтесь джойстиком слева. '+(walking?'Справа расположены кнопки лифта и прыжка.':'Стрелки справа меняют высоту.')
     : walking?'WASD для ходьбы, Shift для ускорения, пробел для прыжка, E для лифта. Клик захватывает мышь, Esc освобождает её.':'Зажмите мышь для обзора, колесо для приближения. WASD для полёта, Q и E для изменения высоты, Shift для ускорения.';
@@ -563,12 +576,11 @@ for(const [button,sign] of [[mobileJumpBtn,1],[mobileElevatorBtn,-1]]){
 
 /* ------------------------------------------------------------------ resize */
 function onResize() {
-  const portrait=camera.aspect<.91;
   isMobile=touchDevice()||innerWidth<=640;
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   const view=controller.getState().view;
-  if(view&&portrait!==(camera.aspect<.91))controller.goToViewpoint(view,true);
+  if(view)controller.goToViewpoint(view,true);
   setQuality(quality);
 }
 window.addEventListener('resize', onResize);
@@ -594,7 +606,8 @@ if (flagGroup) {
   });
 }
 
-let lastT = performance.now();
+const started = performance.now();
+let lastT = started;
 let elapsed = 0;
 let lastDraw=-Infinity;
 const lastView=new THREE.Matrix4(), lastProjection=new THREE.Matrix4();
@@ -605,11 +618,15 @@ function animate(now) {
   const dt = Math.max(0, Math.min(0.05, (now - lastT) / 1000));
   lastT = now;
   elapsed += dt;
+  // Coalesce the initial texture/GLB wave instead of repeatedly recompiling
+  // the scene under the loading screen. Slow networks still get a first frame.
+  if(!drawCount && !firstAssetsLoaded && now-started<1250)return;
 
   if(!modelInfo.open)controller.update(dt);
 
   const nowIndoor = isCameraIndoors(camera.position);
   const c=camera.position;
+  scene.fog.density=TIME_MODES[timeKey].fogD*(1-.405*THREE.MathUtils.smoothstep(c.y,45,144));
   const nearDoors=Math.abs(c.x)<11.3&&c.z>3&&c.z<33&&c.y<6;
   showInteriors(nowIndoor || nearDoors);
   sky.mesh.position.copy(c);

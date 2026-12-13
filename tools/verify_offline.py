@@ -49,13 +49,14 @@ with sync_playwright() as pw:
               state["season"], state["quality"], flush=True)
         return state
 
-    assert frame("winter")["view"] == "facade"
+    initial = frame("summer")
+    assert initial["view"] == "facade" and initial["season"]=="summer"
     page.locator("#views").select_option("portico")
     assert frame("portico")["view"] == "portico"
     page.locator("#btn-season").click()
     page.locator("[data-time=golden]").click()
     dusk = frame("dusk")
-    assert dusk["time"] == "golden" and dusk["season"] == "summer"
+    assert dusk["time"] == "golden" and dusk["season"] == "winter"
     page.locator("[data-time=night]").click()
     assert frame("night")["time"] == "night"
     page.keyboard.press("h")
@@ -73,10 +74,10 @@ with sync_playwright() as pw:
     assert page.evaluate("__app.stats().quality==='med'")
     page.locator("#btn-quality").click()
     assert page.evaluate("__app.stats().quality==='low'")
-    for view in ["aerial", "hall", "lift", "meeting", "exhibit", "lobby"]:
+    for view in ["aerial", "district", "garden", "hall", "lift", "meeting", "exhibit", "lobby"]:
         page.locator("#views").select_option(view)
         s = frame(view)
-        assert s["view"] == view and s["indoor"] == (view != "aerial"), s
+        assert s["view"] == view and s["indoor"] == (view not in {"aerial","garden","district"}), s
     page.locator("[data-mode=human]").click()
     assert frame("walk")["mode"] == "human"
     page.locator("#views").select_option("facade")

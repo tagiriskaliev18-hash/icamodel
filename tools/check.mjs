@@ -20,7 +20,7 @@ const ids=Array.from(index.matchAll(/\bid="([^"]+)"/g),m=>m[1]);
 assert.equal(ids.length,new Set(ids).size,'Duplicate controls');
 for(const [,id] of main.matchAll(/\$\('([^']+)'\)/g))assert(ids.includes(id),id);
 const views=Array.from(index.matchAll(/<option value="(\w+)"/g),m=>m[1]);
-assert.equal(new Set(views).size,9);
+assert.equal(new Set(views).size,11);
 for(const name of views){
   assert(controls.includes('\n  '+name+': {'),name);
   assert(controls.includes("goToViewpoint('"+name+"')"),name);

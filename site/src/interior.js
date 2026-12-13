@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import {
-  Batch, DEG, LAYOUT, FLOOR, PODIUM, polar, mulberry32, clamp, cachedMaterial, addRotundaRing,
+  Batch, DEG, LAYOUT, FLOOR, TILT, PODIUM, polar, mulberry32, clamp, cachedMaterial, addRotundaRing,
   cloneGLB, loadGLB, prepareModel,
 } from './core.js';
 
@@ -38,7 +38,7 @@ const R = LAYOUT.rotunda;
 const WALL_H = 3.6;
 const PART_T = 0.14;
 const CORR_W = 2.8; // corridor width from contract
-const CORR_Z = -0.5; // block corridor center-line z
+const CORR_Z = 0; // block corridor center-line z
 
 /* ---- safe material helpers ---- */
 const mat = (M, ...keys) => {
@@ -929,7 +929,7 @@ function hall(batch, M, colliders) {
 
 /* A public-facing, non-operational reception vignette. */
 function galleryDesk(batch,M,colliders){
-  const [cx,cz]=[-4.85,10.36];
+  const [cx,cz]=[-3.54,8.644];
   const navy=cachedMaterial({color:0x123e4b,roughness:.49,metalness:.12});
   const brass=cachedMaterial({color:0x9b7a4a,roughness:.36,metalness:.67});
   const wood=mat(M,'woodLight','oakLaminate');
@@ -949,7 +949,7 @@ function galleryDesk(batch,M,colliders){
 /* ============================================================ WAITING AREA (right of entry) */
 function waitingArea(batch, M) {
   const y = 0.04; // flush on top of ground-floor marble slab
-  const wx = 4.4, wz = 8.8;
+  const wx = 3.713, wz = 7.847;
 
   // GLB designer lounge seating + armchairs + coffee table
   sofa(batch, M, wx + 0.15, y, wz - 1.20, -Math.PI / 2 - 0.25);
@@ -959,11 +959,11 @@ function waitingArea(batch, M) {
 
   // GLB botanical planters
   plant(batch, M, wx + 0.8, y, wz - 2.35, 1.42);
-  plant(batch, M, -3.85, y, 12.65, 1.32);
+  plant(batch, M, -4.98, y, 9.201, 1.32);
 
   // Brushed-steel lobby waste/recycling bins
-  lobbyBin(batch, M, wx + 1.15, y, wz + 2.25);
-  lobbyBin(batch, M, -3.85, y, 8.95);
+  lobbyBin(batch, M, wx + 1.057, y, wz + 1.575);
+  lobbyBin(batch, M, -3.82, y, 9.28);
 }
 
 /* ============================================================ BLOCK CORRIDORS + ROOMS */
@@ -1095,7 +1095,6 @@ function buildBlockRooms(batch, M, colliders, rooms, x0, x1, zNear, zFar, baseY,
 
 /* ============================================================ EXHIBITION LOUNGE (gallery) */
 function buildExhibitionLounge(batch, M, x0, x1, zNear, zFar, y) {
-  // Room bounds: x = -33.2..-21.5 (11.7m), z = -7.2..-1.9 (5.3m, cz = -4.55)
   const cz = (zNear + zFar) / 2;
   const zMin = Math.min(zNear, zFar), zMax = Math.max(zNear, zFar);
 
@@ -1103,9 +1102,9 @@ function buildExhibitionLounge(batch, M, x0, x1, zNear, zFar, y) {
   const exhibitMat = mat(M, 'exhibitScreen', 'lampGlow');
   const frameMat = mat(M, 'metalDark');
   const cyanAccent = cachedMaterial({ color: 0x00e8ff, emissive: 0x00d8ff, emissiveIntensity: 1.4, roughness: 0.3 });
-  const wallX = x0 + 0.35; // -32.85
+  const wallX = x0 + 0.35;
   const segs = 5;
-  const totalArcW = 4.3;
+  const totalArcW = Math.min(4.3,zMax-zMin-.51);
   const panelW = totalArcW / segs;
   const panelH = 1.95;
 
@@ -1148,7 +1147,6 @@ function buildExhibitionLounge(batch, M, x0, x1, zNear, zFar, y) {
 
 /* ============================================================ ASSEMBLY HALL */
 function buildAssemblyHall(batch, M, x0, x1, zNear, zFar, y, colliders) {
-  // Longitudinal auditorium: x = -33.2..-9.8 (23.4m), z = -7.2..-1.9 (5.3m, cz = -4.55)
   // Stage & Presidium at solid West end (x = x0), audience rows facing -X!
   const cz = (zNear + zFar) / 2;
   const zMin = Math.min(zNear, zFar), zMax = Math.max(zNear, zFar);
@@ -1575,7 +1573,17 @@ export function buildInteriors(scene, M, colliders) {
   waitingArea(batch, M);
 
   // Block wing corridors + rooms (all 3 floors)
-  blockWing(batch, M, colliders);
+  const west=new THREE.Matrix4().makeRotationY(TILT);
+  const before=pushParent(batch,west);
+  const westColliders=[];
+  blockWing(batch, M, westColliders);
+  batch.setParent(before);
+  for(const c of westColliders) {
+    if(c.type!=='rect')continue;
+    const p=new THREE.Vector3((c.x0+c.x1)/2,0,(c.z0+c.z1)/2).applyMatrix4(west);
+    colliders.push({type:'obb',cx:p.x,cz:p.z,ux:Math.cos(TILT),uz:-Math.sin(TILT),
+      halfW:(c.x1-c.x0)/2,halfD:(c.z1-c.z0)/2,y0:c.y0,y1:c.y1});
+  }
 
   // Diagonal wing corridors + rooms (all 3 floors)
   wingInteriors(batch, M, colliders);
@@ -1595,7 +1603,7 @@ export function buildInteriors(scene, M, colliders) {
   };
 
   // Entrance lobby: warm reception desk pool, chandelier center, vestibule soffit pool
-  addLight(-3.4, 2.75, 10.65, 0xffebd0, 0.36, 12);
+  addLight(-3.4, 2.75, 8.97, 0xffebd0, 0.36, 12);
   addLight(0, 2.95, 9.6, 0xfff3de, 0.42, 18);
   addLight(0, 3.04, LAYOUT.gallery.r1 - 1.25, 0xffe8c8, 0.36, 12);
 
@@ -1606,15 +1614,19 @@ export function buildInteriors(scene, M, colliders) {
   addLight(0, FLOOR[3] + 2.95, -3.8, 0xfff4e2, 0.36, 18);
 
   // Floor 1 — Exhibition lounge + Block corridor
-  addLight(-27.0, 2.9, -4.55, 0xf2f8ff, 0.38, 18);
-  addLight(-15.5, 2.9, CORR_Z, 0xfffaf0, 0.38, 18);
+  const leftLight=(x,y,z,...rest)=>{
+    const p=new THREE.Vector3(x,y,z).applyMatrix4(west);
+    addLight(p.x,p.y,p.z,...rest);
+  };
+  leftLight(-24.0, 2.9, -3.61, 0xf2f8ff, 0.38, 18);
+  leftLight(-15.5, 2.9, CORR_Z, 0xfffaf0, 0.38, 18);
 
   // Floor 2 — Assembly Hall (2 key lights spanning 23m auditorium)
-  addLight(-28.0, FLOOR[1] + 2.95, -4.55, 0xfffdf6, 0.42, 20);
-  addLight(-17.5, FLOOR[1] + 2.95, -4.55, 0xfffdf6, 0.42, 20);
+  leftLight(-25.0, FLOOR[1] + 2.95, -3.61, 0xfffdf6, 0.42, 20);
+  leftLight(-17.5, FLOOR[1] + 2.95, -3.61, 0xfffdf6, 0.42, 20);
 
   // Floor 3 — Block offices & corridor
-  addLight(-21.5, FLOOR[2] + 2.9, CORR_Z, 0xfffaf0, 0.40, 22);
+  leftLight(-21.5, FLOOR[2] + 2.9, CORR_Z, 0xfffaf0, 0.40, 22);
 
   // Wing lights: Floor 1 corridor, Meeting Room (Floor 2), Reading room (Floor 3)
   const wa = W.az, wax = Math.sin(wa), waz = -Math.cos(wa);

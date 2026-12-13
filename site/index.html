@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#122c37">
-  <meta name="description" content="Интерактивная архитектурная реконструкция здания УМГ «Уральск» по открытым видам. Облёт, прогулка и смена сезона.">
+  <meta name="description" content="Интерактивная архитектурная реконструкция здания УМГ «Уральск» по фотографиям. Облёт, прогулка и смена сезона.">
   <meta property="og:image" content="https://tagiriskaliev18-hash.github.io/icamodel/preview-day.png">
   <meta property="og:title" content="УМГ «Уральск» · Архитектурная прогулка">
   <meta property="og:description" content="Интерактивная реконструкция административного здания: осмотрите фасады с разных ракурсов, смените время суток и сезон.">
@@ -35,7 +35,7 @@
       <button class="surface tool" id="btn-season" title="Сменить сезон">
         <svg viewBox="0 0 24 24" id="snow-icon"><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-.3-.8-4M20 14l-4 .3.8 4M4 14l4 .3-.8 4M20 10l-4-.3.8-4"/></svg>
         <svg viewBox="0 0 24 24" id="leaf-icon"><path d="M5 19 16 8M6 17C1 6 14 3 21 3c0 13-5 18-15 14Z"/></svg>
-        <span id="season-label">Зима</span>
+        <span id="season-label">Лето</span>
       </button>
       <button class="surface tool" id="btn-quality">STD</button>
       <button class="surface tool" id="btn-help" aria-label="Управление" title="Управление" aria-controls="help-card" aria-expanded="false">?</button>
@@ -44,7 +44,7 @@
   <aside class="hud surface hidden" id="help-card">
     <b>Как осмотреть здание</b>
     <p id="help-text"></p>
-    <p>Точки обзора переключаются клавишами 1–9. V меняет режим, T включает облёт. H скрывает интерфейс, P сохраняет снимок.</p>
+    <p>Точки обзора переключаются клавишами 0–9, M показывает квартал. V меняет режим, T включает облёт. H скрывает интерфейс, P сохраняет снимок.</p>
     <button id="btn-capture">Сохранить кадр PNG</button>
     <span id="capture-feedback" role="status"></span>
   </aside>
@@ -59,7 +59,8 @@
       <select id="views" aria-label="Точка обзора">
         <option value="" disabled>Ракурсы</option>
         <optgroup label="Фасады">
-          <option value="facade">Фасад</option><option value="portico">Портик</option><option value="rotunda">Эркер</option><option value="aerial">Сверху</option>
+          <option value="facade">Фасад</option><option value="portico">Портик</option><option value="garden">Из сквера</option>
+          <option value="rotunda">Бульвар</option><option value="aerial">Сверху</option><option value="district">Квартал</option>
         </optgroup>
         <optgroup label="Интерьеры · эскиз">
           <option value="lobby">Холл</option><option value="lift">Лестница</option><option value="hall">Актовый зал</option>
@@ -74,16 +75,18 @@
   <div id="mobile-pad" class="hud" aria-label="Джойстик движения"><div class="pad-knob"></div></div>
   <div id="mobile-actions" class="hud" aria-label="Действия"><button id="btn-mobile-jump">Прыжок</button><button id="btn-mobile-elevator">Лифт</button></div>
   <div class="status hud"><span id="view-label" aria-live="polite">Фасад</span><span id="view-scope">Реконструкция</span></div>
+  <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
   <dialog id="model-info" aria-labelledby="model-title">
     <form method="dialog"><button autofocus aria-label="Закрыть">×</button></form>
     <small>КАЗАХСТАН &nbsp; / &nbsp; ОРАЛ</small>
     <h1 id="model-title">УМГ «Уральск»</h1>
     <p>Административное здание филиала АО «Интергаз Центральная Азия». Уральск, ул. Дины Нурпеисовой, 17/6.</p>
     <h2>Фасады по фотографиям</h2>
-    <p>Для реконструкции использованы два внешних вида. Обратите внимание на парные колонны портика, высокие арочные окна и бронзовое остекление эркера.</p>
+    <p>Поворот крыльев и пропорции входа сопоставлены по семи снимкам. Арочные витражи, четыре колонны, вывеска KazTransGas и сквер показаны на момент съёмки.</p>
     <h2>Что показано условно</h2>
-    <p>Размеры и пропорции оценены по снимкам. Внутри показана придуманная выставочная галерея, не реальная планировка. Двор и озеленение условны. Производственные площадки ЛПУ здесь не моделируются.</p>
-    <div class="refs"><a target="_blank" rel="noopener noreferrer" href="https://intergas.kz/ru/umg-uralsk/">О филиале ↗</a><a target="_blank" rel="noopener noreferrer" href="https://yandex.kz/maps/ru/org/intergaz_tsentralnaya_aziya/173406915533/">Фотографии ↗</a></div>
+    <p>Это не обмерный чертёж. Детали заднего фасада, кровли, посадки и соседние здания восстановлены приблизительно. Интерьеры вымышлены. Производственные площадки ЛПУ не показаны.</p>
+    <h2>Окружение</h2><p>Контуры квартала и оси улиц: © OpenStreetMap contributors, ODbL. Адрес и городской контекст сверены с 2ГИС.</p>
+    <div class="refs"><a target="_blank" rel="noopener noreferrer" href="https://2gis.kz/uralsk/firm/70000001025337563">2ГИС ↗</a><a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/copyright">OpenStreetMap ↗</a><a target="_blank" rel="noopener noreferrer" href="https://intergas.kz/ru/umg-uralsk/">О филиале ↗</a><a target="_blank" rel="noopener noreferrer" href="https://yandex.kz/maps/ru/org/intergaz_tsentralnaya_aziya/173406915533/">Фотографии ↗</a></div>
   </dialog>
   <script type="module">
     const fallback=()=>{

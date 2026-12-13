@@ -2,12 +2,12 @@
    - Drone mode: free 6-DOF flight (WASD + Q/E + Shift + mouse drag / pointer-lock)
      + smooth cinematic spline auto-orbit tour + instant camera presets.
    - Human mode: first-person walking with gravity, arcStair (semicircular grand stair)
-     climbing, elevator ride (E key), wall/column collisions, turnstile pass-through,
+     climbing, elevator ride (E key), wall/column collisions,
      free corridors into both wings and open rooms.
    Exports VIEWPOINTS, createController. */
 
 import * as THREE from 'three';
-import { clamp, easeInOut, PODIUM, LAYOUT } from './core.js';
+import { clamp, easeInOut, PODIUM, LAYOUT, TILT, DEG } from './core.js';
 
 const _wingPt = (s, t, y) => {
   const a = LAYOUT.wing.az;
@@ -18,55 +18,68 @@ const _wingPt = (s, t, y) => {
   ];
 };
 
+const leftPt = (x,y,z) => [x*Math.cos(TILT)+z*Math.sin(TILT), y, z*Math.cos(TILT)-x*Math.sin(TILT)];
+
+// Approximate photographic stations. Pitches and lens angles are fitted
+// visually and deliberately leave out the tiny lens distortions/roll.
+const station=(x,y,z,az,el,fov,aspect)=>{
+  const a=az*DEG,e=el*DEG,r=Math.cos(e)*46;
+  return {pos:[x,y,z], target:[x+r*Math.sin(a),y+46*Math.sin(e),z-r*Math.cos(a)],fov,aspect};
+};
 export const VIEWPOINTS = {
   facade: {
     label: 'Фасад',
-    pos: [18.7, 7.7, 47.8],
-    target: [-2.6, 8.4, 1.0],
-    portrait: {pos: [11.3,10.2,65], target:[0,9.8,1.4]},
+    ...station(-42.493,1.274,49.26,45.231,7.05,45.8,1.50),
+    portrait: {pos:[-44.36,13.45,78.9],target:[-3.7,9.36,4.55],fov:76,aspect:.495},
   },
   portico: {
     label: 'Портик',
-    pos: [-13.3, 2.15, 38.4],
-    target: [0, 7.9, 9.2],
-    portrait: {pos: [-6.8,2.4,47.5],target:[0,8.8,11.2]},
+    ...station(-.671,1.707,37.95,1.403,13.95,48.0,1.48),
+    portrait: {pos:[.13,2.22,39.85],target:[.15,9.55,10.71],fov:65,aspect:.485},
+  },
+  garden: {
+    label: 'Из сквера',
+    ...station(-11.091,1.521,41.685,21.224,15.615,58.9,2.17),
+    portrait: {pos:[-11.091,2.16,41.685],target:[0,8.58,10.51],fov:72,aspect:.5},
   },
   rotunda: {
-    label: 'Эркер',
-    pos: [-20.3, 2.15, -37.2],
-    target: [-4.45, 7.9, -5.3],
-    portrait: {pos: [-24.1,4.3,-43.3],target:[-4.0,8.45,-6.6]},
+    label: 'Бульвар',
+    pos:[-16,8.1,-35],target:[-1,8.7,-7.5],fov:51,aspect:1.5,
+    portrait: {pos:[-18,10.7,-45.3],target:[-3.8,8.45,-6.6],fov:65,aspect:.49},
   },
   aerial: {
     label: 'Сверху',
-    pos: [-41, 43, 55],
-    portrait:{pos:[-57,81,101],target:[0,6,-4]},
-    target: [0, 6, -4],
+    pos:[-27,57,67],target:[0,4.65,6.48],fov:47,aspect:1.38,
+    portrait:{pos:[-39,86,92],target:[0,6,5],fov:65,aspect:.48},
+  },
+  district: {
+    label: 'Квартал',
+    pos:[67,142,-99],target:[0,3,2],fov:51,aspect:1.32,
+    portrait:{pos:[66,162,-131],target:[0,5,4],fov:66,aspect:.49},
   },
   lobby: {
-    label: 'Холл',
-    pos: [.75, PODIUM + 1.71, 13.05],
-    target: [-1.4, PODIUM + 1.55, 7.6],
+    label:'Холл',
+    pos:[.34,PODIUM+1.71,10.07],
+    target:[-1.73,PODIUM+1.66,4.841],fov:63,
   },
   lift: {
-    label: 'Лестница',
-    pos: [5, PODIUM + 5.5, 6],
-    target: [0, PODIUM + 4.5, 0],
+    label:'Лестница',
+    pos:[5,PODIUM+5.5,6],target:[0,PODIUM+4.5,0],fov:57,
   },
   hall: {
-    label: 'Актовый зал',
-    pos: [-16.6, PODIUM + 3.6 + 1.95, -4.35],
-    target: [-32.8, PODIUM + 3.6 + 1.55, -4.55],
+    label:'Актовый зал',
+    pos:leftPt(-11.52,PODIUM+5.55,-3.65),
+    target:leftPt(-28.17,PODIUM+5.15,-3.63),fov:53,
   },
   meeting: {
-    label: 'Переговорная',
-    pos: _wingPt(12.2, 4.35, PODIUM + 3.6 + 1.92),
-    target: _wingPt(26.0, 4.05, PODIUM + 3.6 + 1.52),
+    label:'Переговорная',
+    pos:_wingPt(12.2,3.46,PODIUM+5.52),
+    target:_wingPt(26.0,3.61,PODIUM+5.12),fov:56,
   },
   exhibit: {
-    label: 'Демозал',
-    pos: [-23.4, PODIUM + 2.15, -4.55],
-    target: [-32.8, PODIUM + 1.55, -4.55],
+    label:'Демозал',
+    pos:leftPt(-19.65,PODIUM+2.15,-3.68),
+    target:leftPt(-28,PODIUM+1.55,-3.65),fov:53,
   },
 };
 
@@ -259,29 +272,12 @@ export function createController(camera, domElement, colliders, character, opts 
       }
     }
 
-    // Block wing floors (levels 0, 1, 2, 3)
-    const B = LAYOUT.block;
-    if (x >= B.x0 && x <= B.x1 && z >= B.z0 && z <= B.z1) {
-      for (const lv of [0, 3.6, 7.2, 10.8]) {
-        const fy = PODIUM + lv;
-        if (curY >= fy - 0.55) h = Math.max(h, fy);
-      }
-    }
-
-    // Block-to-rotunda corridor threshold bridge (closes x = -9.4..-8.55 gap)
-    if (x >= -9.5 && x <= -8.1 && z >= -2.3 && z <= 1.3) {
-      for (const lv of [0, 3.6, 7.2, 10.8]) {
-        const fy = PODIUM + lv;
-        if (curY >= fy - 0.55) h = Math.max(h, fy);
-      }
-    }
-
-    // Wing floors (levels 0, 1, 2, 3)
+    // Floors in the two oblique wings (levels 0, 1, 2, 3)
     const W = LAYOUT.wing;
     const wa = W.az, wax = Math.sin(wa), waz = -Math.cos(wa);
     const wnx = Math.cos(wa), wnz = Math.sin(wa);
-    const ws = x * wax + z * waz; // along axis
-    const wt = Math.abs(x * wnx + z * wnz); // across axis
+    const ws = Math.abs(x) * wax + z * waz; // along axis
+    const wt = Math.abs(Math.abs(x) * wnx + z * wnz); // across axis
     if (ws >= W.s0 && ws <= W.s1 && wt <= W.half) {
       for (const lv of [0, 3.6, 7.2, 10.8]) {
         const fy = PODIUM + lv;
@@ -543,6 +539,7 @@ export function createController(camera, domElement, colliders, character, opts 
 
   function setMode(mode, spawnOpts) {
     if (mode !== 'drone' && mode !== 'human') return;
+    const previousView=state.view;
     state.mode = mode;
     state.view = null;
     state.mobileMove.x=0; state.mobileMove.y=0;state.mobileLift=0;
@@ -559,13 +556,15 @@ export function createController(camera, domElement, colliders, character, opts 
         if (spawnOpts.pitch !== undefined) state.pitch = spawnOpts.pitch;
       } else {
         const nearHall = Math.hypot(camera.position.x, camera.position.z) < 15.3 && camera.position.y < PODIUM + 3.2 && camera.position.z>1;
-        if (nearHall) {
-          state.feet.set(camera.position.x, PODIUM, camera.position.z);
+        const indoorStation=['lobby','lift','hall','meeting','exhibit'].includes(previousView);
+        if (nearHall || indoorStation) {
+          const elevated=['lift','hall','meeting'].includes(previousView);
+          state.feet.set(camera.position.x,PODIUM+(elevated?3.6:0),camera.position.z);
           state.pitch = clamp(state.pitch, -1.45, 1.2);
         } else {
-          state.feet.set(0, .10, 28.8);
+          state.feet.set(0, .10, 21.1);
           state.yaw = 0;
-          state.pitch = 0.245;
+          state.pitch = 0.275;
         }
       }
       resolveCollisions(state.feet, state.feet.y);
@@ -605,10 +604,14 @@ export function createController(camera, domElement, colliders, character, opts 
     state.vel.set(0,0,0);
     const toPos = new THREE.Vector3(...vp.pos);
     const toTgt = new THREE.Vector3(...vp.target);
-    const interiorView=!['facade','portico','aerial','rotunda'].includes(id);
+    const framing=Math.max(1,(vp.aspect||.73)/camera.aspect);
+    const fov=Math.min(94,2*Math.atan(Math.tan((vp.fov||48)*DEG/2)*framing)/DEG);
+    const interiorView=!['facade','portico','garden','aerial','rotunda','district'].includes(id);
     // Use a clean cut between the interior and exterior rather than a
     // camera that tunnels through the cornice or floors during a preset switch.
-    if (instant || reducedMotion || interiorView || Math.hypot(camera.position.x,camera.position.z)<19 || id==='rotunda' || (camera.position.z<0 && id!=='aerial')) {
+    if (instant || reducedMotion || interiorView || Math.hypot(camera.position.x,camera.position.z)<19 || id==='district' || id==='rotunda' || (camera.position.z<0 && id!=='aerial')) {
+      camera.fov=fov;
+      camera.updateProjectionMatrix();
       camera.position.copy(toPos);
       syncAnglesFromLook(toPos, toTgt);
       applyCameraAngles();
@@ -619,6 +622,7 @@ export function createController(camera, domElement, colliders, character, opts 
       state.trans = {
         t: 0,
         dur: 1.05,
+        fromFov:camera.fov, toFov:fov,
         fromPos: camera.position.clone(),
         fromTgt,
         toPos,
@@ -701,6 +705,8 @@ export function createController(camera, domElement, colliders, character, opts 
     if (code === 'Digit7') goToViewpoint('exhibit');
     if (code === 'Digit8') goToViewpoint('portico');
     if (code === 'Digit9') goToViewpoint('rotunda');
+    if (code === 'Digit0') goToViewpoint('garden');
+    if (code === 'KeyM') goToViewpoint('district');
     if (code === 'KeyV') setMode(state.mode === 'drone' ? 'human' : 'drone');
     if (code === 'KeyT') setTour(!state.tour);
   }
@@ -816,6 +822,8 @@ export function createController(camera, domElement, colliders, character, opts 
         const tr = state.trans;
         tr.t = Math.min(1, tr.t + dt / tr.dur);
         const k = easeInOut(tr.t);
+        camera.fov=tr.fromFov+(tr.toFov-tr.fromFov)*k;
+        camera.updateProjectionMatrix();
         _tmpPos.lerpVectors(tr.fromPos, tr.toPos, k);
         _tmpTgt.lerpVectors(tr.fromTgt, tr.toTgt, k);
         camera.position.copy(_tmpPos);
@@ -823,6 +831,8 @@ export function createController(camera, domElement, colliders, character, opts 
         applyCameraAngles();
         if (tr.t >= 1) state.trans = null;
       } else if (state.tour) {
+        camera.fov += (49-camera.fov)*Math.min(1,dt*3.8);
+        camera.updateProjectionMatrix();
         state.tourT = ((state.tourT + dt * 0.022) % 1 + 1) % 1;
         posCurve.getPointAt(state.tourT, _tmpPos);
         tgtCurve.getPointAt(state.tourT, _tmpTgt);
@@ -852,9 +862,9 @@ export function createController(camera, domElement, colliders, character, opts 
         }
         state.vel.lerp(move, Math.min(1, dt * 8));
         camera.position.addScaledVector(state.vel, dt);
-        camera.position.x = clamp(camera.position.x, -110, 110);
-        camera.position.z = clamp(camera.position.z, -100, 110);
-        camera.position.y = clamp(camera.position.y, 1.2, 95);
+        camera.position.x = clamp(camera.position.x, -143, 143);
+        camera.position.z = clamp(camera.position.z, -157, 140);
+        camera.position.y = clamp(camera.position.y, 1.2, 180);
       }
       updateCharacterTransform(dt, 0, false);
       return;
