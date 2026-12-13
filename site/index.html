@@ -15,7 +15,15 @@
 </head>
 <body>
   <canvas id="viewport" tabindex="0" aria-label="Интерактивная трёхмерная сцена здания УМГ «Уральск»"></canvas>
-  <div id="loader" role="status"><img src="./assets/monogram.svg" width="54" height="54" alt=""><strong>УМГ «Уральск»</strong><span>Подготовка модели</span><progress aria-label="Загрузка"></progress></div>
+  <div id="loader" role="status">
+    <div class="load-card">
+      <img src="./assets/monogram.svg" width="40" height="40" alt="">
+      <div><strong>УМГ «Уральск»</strong><span>Загрузка 3D-модели</span></div>
+      <progress aria-label="Загрузка"></progress>
+      <button type="button" hidden>Открыть до полной загрузки</button>
+    </div>
+    <small>© OpenStreetMap contributors</small>
+  </div>
   <div id="fallback" hidden>
     <img src="./preview-day.png" alt="Статичный кадр модели УМГ «Уральск»">
     <section><strong>Доступен только снимок модели</strong><p id="failure-text">Для прогулки нужен браузер с поддержкой WebGL 2 и аппаратным ускорением.</p><button onclick="location.reload()">Повторить</button></section>
@@ -89,6 +97,12 @@
     <div class="refs"><a target="_blank" rel="noopener noreferrer" href="https://2gis.kz/uralsk/firm/70000001025337563">2ГИС ↗</a><a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/copyright">OpenStreetMap ↗</a><a target="_blank" rel="noopener noreferrer" href="https://intergas.kz/ru/umg-uralsk/">О филиале ↗</a><a target="_blank" rel="noopener noreferrer" href="https://yandex.kz/maps/ru/org/intergaz_tsentralnaya_aziya/173406915533/">Фотографии ↗</a></div>
   </dialog>
   <script type="module">
+    // Reuse the actual rendered building preview, also in the portable build.
+    const cover=new Image();
+    cover.alt='';
+    cover.className='load-cover';
+    cover.onload=()=>document.getElementById('loader')?.prepend(cover);
+    cover.src=document.querySelector('#fallback img').src || window.uralAssetURL?.('preview-day.png');
     const fallback=()=>{
       document.getElementById('loader')?.remove();
       document.getElementById('fallback').hidden=false;

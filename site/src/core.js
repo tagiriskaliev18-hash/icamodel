@@ -557,6 +557,9 @@ function loadTex(url, { srgb = false, repeat = [1, 1], aniso = 8, remap = null }
   const tex = _texLoader.load(
     url,
     (loaded) => {
+      // The early-view path may have sent the 1x1 seed to immutable WebGL
+      // storage. Release that allocation before the full-resolution upload.
+      loaded.dispose();
       if (remap && loaded.image) {
         const w = Math.min(512, loaded.image.width || 512);
         const h = Math.min(512, loaded.image.height || 512);
@@ -583,6 +586,17 @@ function loadTex(url, { srgb = false, repeat = [1, 1], aniso = 8, remap = null }
   tex.repeat.set(repeat[0], repeat[1]);
   tex.anisotropy = aniso;
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  // Stable marble, paving and plaster if a map is unavailable or the viewer
+  // requests the interactive scene while other files are still downloading.
+  if(!tex.image){
+    const seed=document.createElement('canvas');
+    seed.width=seed.height=1;
+    const ctx=seed.getContext('2d');
+    ctx.fillStyle=url.endsWith('_nor.jpg')?'#8080ff':url.endsWith('_rough.jpg')?'#cccccc':
+      /asphalt|nero/.test(url)?'#62605c':/paver|granite|rock/.test(url)?'#b5a99b':
+      url.includes('walnut')?'#92704c':'#eadfcd';
+    ctx.fillRect(0,0,1,1);tex.image=seed;tex.needsUpdate=true;
+  }
   _pbrTexCache.set(key, tex);
   return tex;
 }

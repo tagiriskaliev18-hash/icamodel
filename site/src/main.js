@@ -37,8 +37,16 @@ renderer.info.autoReset = false;
 let dirty=true;
 const invalidate=()=>{dirty=true;};
 let firstAssetsLoaded=false;
+const loader = document.getElementById('loader');
+const progress = loader?.querySelector('progress');
+const earlyView = loader?.querySelector('button');
+let previewRequested=false;
+earlyView?.addEventListener('click',()=>{previewRequested=true;});
 THREE.DefaultLoadingManager.onLoad=()=>{firstAssetsLoaded=true;renderer.shadowMap.needsUpdate=true;invalidate();};
-THREE.DefaultLoadingManager.onProgress=invalidate;
+THREE.DefaultLoadingManager.onProgress=(_url,loaded,total)=>{
+  if(progress && !window.__ready && total>0)progress.value=Math.max(progress.value,loaded/total);
+  invalidate();
+};
 window.addEventListener('model-ready',invalidate);
 document.addEventListener('visibilitychange',invalidate);
 
@@ -618,9 +626,12 @@ function animate(now) {
   const dt = Math.max(0, Math.min(0.05, (now - lastT) / 1000));
   lastT = now;
   elapsed += dt;
-  // Coalesce the initial texture/GLB wave instead of repeatedly recompiling
-  // the scene under the loading screen. Slow networks still get a first frame.
-  if(!drawCount && !firstAssetsLoaded && now-started<1250)return;
+  // Avoid showing black PBR placeholders or an unplanted square on a cold
+  // connection. Keep the photographed viewpoint on screen while data arrives.
+  if(!drawCount && !(firstAssetsLoaded && assetsReady) && !previewRequested){
+    if(earlyView && now-started>8000)earlyView.hidden=false;
+    if(now-started<60000)return;
+  }
 
   if(!modelInfo.open)controller.update(dt);
 
@@ -683,8 +694,6 @@ function animate(now) {
   }
 }
 
-// Hide preloader smoothly
-const loader = $('loader');
 // Expose automation & diagnostic API
 window.__app = {
   setMode: (m, o) => controller.setMode(m, o),
@@ -697,7 +706,7 @@ window.__app = {
   setHumanPose: (x, y, z, yaw, pitch, speed = 0) => controller.setHumanPose(x, y, z, yaw, pitch, speed),
   viewpoints: Object.keys(VIEWPOINTS),
   stats: () => ({
-    assetsReady, drawCount, postprocessing:!!composer&&quality==='high',
+    assetsReady:assetsReady && firstAssetsLoaded, drawCount, postprocessing:!!composer&&quality==='high',
     view:controller.getState().view, tour:controller.getState().tour,
     camera:camera.position.toArray(), indoor:lastIndoor, insideModel:!!interior?.visible,
     calls: renderer.info.render.calls,
