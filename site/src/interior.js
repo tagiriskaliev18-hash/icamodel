@@ -1,10 +1,5 @@
-/* interior.js — Full interior: lobby/turnstiles/guard/waiting area, semicircular grand
-   stairs, panoramic elevator shaft, corridors with real walnut doors & Armstrong
-   ceilings, Assembly Hall, Meeting Room (KZ map), Dispatch Center, Director's
-   Office, department offices.  Every room matches real ICA reference photos.
-   Safe material fallbacks: M.oakLaminate || M.carpet, M.marbleFloor || M.marble, etc.
-   Exports buildInteriors(scene, M, colliders) which returns a group with
-   .userData.lights and an .update(dt, playerPos) for animated turnstiles & lift doors. */
+/* Illustrative exhibition model. The stairs, meeting rooms, reception,
+ * display content and office furniture do not describe a real interior. */
 
 import * as THREE from 'three';
 import {
@@ -98,16 +93,44 @@ function desk(batch, M, x, y, z, ry, w = 1.6, d = 0.8) {
   batch.setParent(prev);
 }
 
+// The same upholstered, radiused profile is shared by every chair. A cached
+// mesh keeps rows inexpensive compared with constructing one bevel per seat.
+const cushions=new Map();
+function upholstery(batch,cloth,w,h,d,y,z,pitch=0){
+  const key=[w,h,d].join(':');
+  if(!cushions.has(key)){
+    const r=Math.min(.038,Math.min(w,h,d)*.39);
+    const g=new THREE.BoxGeometry(w,h,d,3,3,3);
+    const {position:p,normal:n}=g.attributes;
+    const k=new THREE.Vector3(w/2-r,h/2-r,d/2-r);
+    const neg=k.clone().negate();
+    for(let i=0;i<p.count;i++){
+      const q=new THREE.Vector3().fromBufferAttribute(p,i);
+      const center=q.clone().clamp(neg,k);
+      const dir=q.sub(center).normalize();
+      const v=center.addScaledVector(dir,r);
+      p.setXYZ(i,v.x,v.y,v.z);n.setXYZ(i,dir.x,dir.y,dir.z);
+    }
+    cushions.set(key,g);
+  }
+  batch.add(cushions.get(key),cloth,new THREE.Matrix4().makeRotationX(pitch).setPosition(0,y,z));
+}
 function officeChair(batch, M, x, y, z, ry) {
   const m4 = new THREE.Matrix4().compose(
     new THREE.Vector3(x, y, z),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
     new THREE.Vector3(1, 1, 1));
   const prev = pushParent(batch, m4);
-  batch.box(mat(M, 'leatherBlack', 'fabric'), 0.5, 0.09, 0.5, 0, 0.46, 0);
-  batch.box(mat(M, 'leatherBlack', 'fabric'), 0.5, 0.56, 0.08, 0, 0.78, 0.24);
+  const graphite=cachedMaterial({color:0x27343c,roughness:.54,metalness:.02});
+  upholstery(batch,graphite,.5,.102,.5,.46,0);
+  upholstery(batch,graphite,.476,.542,.098,.782,.24,.098);
+  batch.box(M.metalDark,.12,.245,.048,0,.521,.235,.0,.09);
   batch.cyl(mat(M, 'metalDark'), 0.04, 0.05, 0.4, 8, 0, 0.22, 0);
-  batch.cyl(mat(M, 'chrome', 'metalDark'), 0.26, 0.28, 0.04, 10, 0, 0.05, 0);
+  for(let k=0;k<5;k++){
+    const a=k*Math.PI*.4;
+    batch.box(M.chrome,.032,.035,.25,.14*Math.sin(a),.079,.14*Math.cos(a),a);
+    batch.cyl(M.metalDark,.031,.035,.056,8,.25*Math.sin(a),.027,.25*Math.cos(a));
+  }
   // armrests
   for (const s of [-1, 1]) {
     batch.box(mat(M, 'metalDark'), 0.04, 0.22, 0.26, s * 0.24, 0.6, 0.06);
@@ -122,8 +145,10 @@ function conferenceChair(batch, M, x, y, z, ry) {
     new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
     new THREE.Vector3(1, 1, 1));
   const prev = pushParent(batch, m4);
-  batch.box(mat(M, 'leatherBlack', 'fabric'), 0.44, 0.07, 0.44, 0, 0.44, 0);
-  batch.box(mat(M, 'leatherBlack', 'fabric'), 0.44, 0.42, 0.06, 0, 0.7, -0.2);
+  const textile=cachedMaterial({color:0x28485a,roughness:.85});
+  upholstery(batch,textile,.45,.09,.446,.44,0);
+  upholstery(batch,textile,.436,.434,.082,.69,-.204,-.082);
+  for(const side of [-1,1])batch.cyl(M.chrome,.014,.014,.29,6,side*.178,.514,-.185);
   // chrome legs
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
     batch.cyl(mat(M, 'chrome', 'metalDark'), 0.015, 0.015, 0.4, 6, sx * 0.18, 0.2, sz * 0.18);
@@ -183,24 +208,6 @@ function lobbyBin(batch, M, x, y, z) {
   rim.rotateX(Math.PI / 2);
   batch.add(rim, steelMat, new THREE.Matrix4().makeTranslation(x, y + 0.67, z));
   batch.cyl(darkMat, 0.145, 0.145, 0.02, 16, x, y + 0.65, z);
-}
-
-function exitSign(batch, M, x, y, z, ry = 0) {
-  const tex = makeExitSignTex();
-  const signMat = cachedMaterial({
-    map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.95,
-    roughness: 0.4, toneMapped: false,
-  });
-  const m4 = new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
-    new THREE.Vector3(1, 1, 1)
-  );
-  const prev = pushParent(batch, m4);
-  batch.box(mat(M, 'brushedSteel', 'chrome'), 0.62, 0.22, 0.06, 0, 0, 0);
-  batch.box(signMat, 0.56, 0.17, 0.015, 0, 0, 0.032);
-  batch.box(signMat, 0.56, 0.17, 0.015, 0, 0, -0.032, Math.PI);
-  batch.setParent(prev);
 }
 
 function fileCabinet(batch, M, x, y, z, ry = 0) {
@@ -267,125 +274,6 @@ function makeCanvasLabel(text, w = 512, h = 128, bgColor = '#1a3a6c', fgColor = 
   return t;
 }
 
-function makeICABannerTexture() {
-  const c = document.createElement('canvas');
-  c.width = 1024; c.height = 512;
-  const ctx = c.getContext('2d');
-  // blue gradient background
-  const grad = ctx.createLinearGradient(0, 0, c.width, 0);
-  grad.addColorStop(0, '#0a4080');
-  grad.addColorStop(1, '#1565b8');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, c.width, c.height);
-  // KZ map silhouette
-  ctx.fillStyle = 'rgba(255,255,255,0.12)';
-  ctx.beginPath();
-  ctx.ellipse(c.width * 0.5, c.height * 0.4, 320, 140, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // sun burst
-  ctx.fillStyle = '#ffd700';
-  ctx.beginPath();
-  ctx.arc(c.width * 0.5, c.height * 0.32, 44, 0, Math.PI * 2);
-  ctx.fill();
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    ctx.fillRect(c.width * 0.5 + Math.cos(a) * 52 - 2, c.height * 0.32 + Math.sin(a) * 52 - 8, 4, 16);
-  }
-  // text
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 56px "Segoe UI", Arial, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('ҰЛЫ ДАЛАНЫҢ ҚУАТЫ', c.width / 2, c.height * 0.65);
-  ctx.font = '600 44px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('ЭНЕРГИЯ ВЕЛИКОЙ СТЕПИ', c.width / 2, c.height * 0.78);
-  ctx.font = '500 32px "Segoe UI", Arial, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.fillText('ҚазТрансГаз · ICA', c.width / 2, c.height * 0.92);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function makeKZMapTexture() {
-  const c = document.createElement('canvas');
-  c.width = 1024; c.height = 512;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0a3570';
-  ctx.fillRect(0, 0, c.width, c.height);
-  // map outline approximation
-  ctx.strokeStyle = '#00aaff';
-  ctx.lineWidth = 3;
-  ctx.fillStyle = 'rgba(0,120,255,0.25)';
-  ctx.beginPath();
-  // simplified KZ shape
-  const pts = [[120,200],[200,120],[400,100],[600,80],[800,100],[900,160],[920,280],
-    [860,360],[700,380],[500,400],[300,380],[160,340],[120,280]];
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (const p of pts) ctx.lineTo(p[0], p[1]);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  // pipeline dots
-  ctx.fillStyle = '#ff4444';
-  const cities = [[300,220],[450,180],[600,200],[700,260],[250,300],[500,300],[750,200]];
-  for (const p of cities) {
-    ctx.beginPath(); ctx.arc(p[0], p[1], 6, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#ffaa00'; ctx.lineWidth = 1.5;
-    if (cities.indexOf(p) < cities.length - 1) {
-      const n = cities[cities.indexOf(p) + 1];
-      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(n[0], n[1]); ctx.stroke();
-    }
-  }
-  // labels
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '500 28px "Segoe UI", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('МАГИСТРАЛЬНЫЕ ГАЗОПРОВОДЫ', c.width / 2, c.height * 0.9);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function makeSCADATexture() {
-  const c = document.createElement('canvas');
-  c.width = 1024; c.height = 512;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0a1a2e';
-  ctx.fillRect(0, 0, c.width, c.height);
-  // grid
-  ctx.strokeStyle = 'rgba(0,180,255,0.15)';
-  ctx.lineWidth = 1;
-  for (let x = 0; x < c.width; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, c.height); ctx.stroke(); }
-  for (let y = 0; y < c.height; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(c.width, y); ctx.stroke(); }
-  // pipeline schematics
-  ctx.strokeStyle = '#00ff88';
-  ctx.lineWidth = 3;
-  const pipes = [[80,256],[200,180],[350,180],[450,260],[600,260],[700,180],[900,180],[950,300]];
-  ctx.beginPath();
-  ctx.moveTo(pipes[0][0], pipes[0][1]);
-  for (const p of pipes) ctx.lineTo(p[0], p[1]);
-  ctx.stroke();
-  // valve symbols
-  ctx.fillStyle = '#ff4444';
-  for (const p of [pipes[2], pipes[4], pipes[6]]) {
-    ctx.beginPath(); ctx.arc(p[0], p[1], 10, 0, Math.PI * 2); ctx.fill();
-  }
-  // pressure readouts
-  ctx.fillStyle = '#00ff88';
-  ctx.font = '500 22px monospace';
-  ctx.fillText('P1: 5.4 МПа', 200, 140);
-  ctx.fillText('P2: 4.8 МПа', 500, 300);
-  ctx.fillText('T: 12°C', 750, 140);
-  ctx.font = '600 32px "Segoe UI", Arial, sans-serif';
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.fillText('МНЕМОСХЕМА УМГ «УРАЛЬСК»', c.width / 2, 44);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/* ============================================================ DOORS */
 function door(batch, M, x, z, ry, opts = {}) {
   const { y = 0, w = 1.05, h = 2.3, open = false, label = null, doubleLeaf = false } = opts;
   const m4 = new THREE.Matrix4().compose(
@@ -466,24 +354,9 @@ function ceilingGrid(batch, M, x0, z0, x1, z1, y) {
   }
 }
 
-/* ============================================================ FIRE CABINET ПК-6 */
-function fireCabinet(batch, M, x, y, z, ry = 0) {
-  const m4 = new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
-    new THREE.Vector3(1, 1, 1));
-  const prev = pushParent(batch, m4);
-  batch.box(mat(M, 'metalWhite', 'stone'), 0.6, 0.6, 0.18, 0, 0.3, 0);
-  // red stripe
-  batch.box(mat(M, 'fireRed', 'metalDark'), 0.56, 0.08, 0.01, 0, 0.3, 0.1);
-  // ПК-6 label
-  batch.box(getLabelMat('ПК-6 / 101', 256, 64, '#cc2222'), 0.3, 0.08, 0.01, 0, 0.5, 0.1);
-  batch.setParent(prev);
-}
-
 function painting(batch, M, x, y, z, ry = 0, w = 0.7, h = 0.5) {
   batch.box(mat(M, 'woodLight', 'walnutDoor'), w + 0.08, h + 0.08, 0.03, x, y, z, ry);
-  batch.box(mat(M, 'painting', 'lampGlow'), w - 0.04, h - 0.04, 0.01, x, y, z, ry);
+  batch.box(mat(M, 'painting', 'lampGlow'), w - 0.04, h - 0.04, 0.012, x + .021 * Math.sin(ry), y, z + .021 * Math.cos(ry), ry);
 }
 
 function flag(batch, M, x, y, z, color = 0x0066cc, ry = 0) {
@@ -494,768 +367,22 @@ function flag(batch, M, x, y, z, color = 0x0066cc, ry = 0) {
   const prev = pushParent(batch, m4);
   batch.cyl(mat(M, 'chrome', 'metalDark'), 0.02, 0.025, 2.15, 8, 0, 1.075, 0);
   batch.cyl(mat(M, 'metalDark'), 0.15, 0.19, 0.08, 10, 0, 0.04, 0);
-  const fm = cachedMaterial({ color, roughness: 0.72, side: THREE.DoubleSide });
-  batch.box(fm, 0.72, 0.46, 0.015, 0.38, 1.84, 0);
+  const flagIndex=color===0x1a4488?2:color===0x0055aa||color===0x0066cc?1:0;
+  const map=M.flagTextures[flagIndex];
+  const fm=cachedMaterial({map, roughness:.8,side:THREE.DoubleSide});
+  const width=.695;
+  const cloth=new THREE.PlaneGeometry(width,flagIndex===0?width/2:width*.625,12,4);
+  const p=cloth.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const u=p.getX(i)/width+.5;
+    p.setZ(i,Math.sin(6.25*u)*.045*u);
+    p.setY(i,p.getY(i)-u*u*.046);
+  }
+  cloth.computeVertexNormals();
+  batch.add(cloth,fm,new THREE.Matrix4().makeTranslation(width*.5+.015,1.84,0));
   batch.setParent(prev);
 }
 
-/* ============================================================ PROCEDURAL PHOTOREALISTIC TEXTURES */
-const _procTexCache = new Map();
-function cachedProcTex(key, w, h, drawFn, srgb = true) {
-  if (_procTexCache.has(key)) return _procTexCache.get(key);
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  drawFn(ctx, w, h);
-  const t = new THREE.CanvasTexture(c);
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  _procTexCache.set(key, t);
-  return t;
-}
-
-function makeTurnstileReaderTex() {
-  return cachedProcTex('tsReader', 256, 256, (x, w, h) => {
-    x.fillStyle = '#090d14';
-    x.fillRect(0, 0, w, h);
-    // Subtle dark brushed ring groove
-    x.strokeStyle = '#1b2430';
-    x.lineWidth = 10;
-    x.beginPath(); x.arc(w / 2, h / 2, 98, 0, Math.PI * 2); x.stroke();
-    // Illuminated outer ring LED
-    x.shadowColor = '#00f5ff';
-    x.shadowBlur = 14;
-    x.strokeStyle = '#12e8d8';
-    x.lineWidth = 4;
-    x.beginPath(); x.arc(w / 2, h / 2, 86, 0, Math.PI * 2); x.stroke();
-    // Contactless card silhouette + NFC waves
-    x.shadowBlur = 10;
-    x.strokeStyle = '#7cf8ff';
-    x.lineWidth = 4;
-    x.strokeRect(w * 0.25, h * 0.38, w * 0.28, h * 0.32);
-    x.fillStyle = 'rgba(0, 245, 255, 0.22)';
-    x.fillRect(w * 0.25, h * 0.38, w * 0.28, h * 0.32);
-    for (let i = 0; i < 3; i++) {
-      x.beginPath();
-      x.arc(w * 0.56, h * 0.54, 18 + i * 16, -0.85, 0.85);
-      x.stroke();
-    }
-    x.shadowBlur = 0;
-    x.fillStyle = '#8beeff';
-    x.font = '700 18px "Segoe UI", Arial, sans-serif';
-    x.textAlign = 'center';
-    x.fillText('RFID · PASS', w / 2, h * 0.86);
-  });
-}
-
-function makeTurnstileArrowTex(active = false) {
-  return cachedProcTex(`tsArrow_${active ? 'on' : 'idle'}`, 256, 160, (x, w, h) => {
-    x.fillStyle = '#05080c';
-    x.fillRect(0, 0, w, h);
-    // Subtle bezel border + micro red/amber status detail pips
-    x.strokeStyle = '#1a232e';
-    x.lineWidth = 6;
-    x.strokeRect(6, 6, w - 12, h - 12);
-    x.fillStyle = '#ff3b30';
-    x.beginPath(); x.arc(24, 22, 4.5, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#ffaa22';
-    x.beginPath(); x.arc(w - 24, 22, 4.5, 0, Math.PI * 2); x.fill();
-    // Sharp glowing forward arrow + chevron >>
-    const col = active ? '#00f5ff' : '#00ff88';
-    x.shadowColor = col;
-    x.shadowBlur = active ? 22 : 16;
-    x.strokeStyle = col;
-    x.fillStyle = col;
-    x.lineWidth = 10;
-    x.lineCap = 'round';
-    x.lineJoin = 'round';
-    // Double forward chevron pointing up/forward into lane
-    for (const dy of [0, 34]) {
-      x.beginPath();
-      x.moveTo(w * 0.28, h * 0.52 + dy);
-      x.lineTo(w * 0.50, h * 0.28 + dy);
-      x.lineTo(w * 0.72, h * 0.52 + dy);
-      x.stroke();
-    }
-    x.shadowBlur = 0;
-  });
-}
-
-function makeGlassStripeTextures() {
-  const key = 'glassStripePair';
-  if (_procTexCache.has(key)) return _procTexCache.get(key);
-  const S = 512;
-  const mc = document.createElement('canvas'); mc.width = S; mc.height = S;
-  const mx = mc.getContext('2d');
-  mx.fillStyle = '#f6faff';
-  mx.fillRect(0, 0, S, S);
-  const map = new THREE.CanvasTexture(mc);
-  map.colorSpace = THREE.SRGBColorSpace;
-
-  const ac = document.createElement('canvas'); ac.width = S; ac.height = S;
-  const ax = ac.getContext('2d');
-  ax.fillStyle = '#000000';
-  ax.fillRect(0, 0, S, S);
-  // Subtle perimeter laser-frosted border halo
-  ax.strokeStyle = '#555555';
-  ax.lineWidth = 8;
-  ax.strokeRect(4, 4, S - 8, S - 8);
-  // Crisp horizontal frosted safety stripes across middle safety band
-  ax.fillStyle = '#e0e0e0';
-  ax.fillRect(16, 178, S - 32, 8);
-  ax.fillRect(16, 326, S - 32, 8);
-  for (let row = 0; row < 3; row++) {
-    const ry = 212 + row * 38;
-    for (let col = 0; col < 10; col++) {
-      ax.fillStyle = '#cccccc';
-      ax.fillRect(24 + col * 47, ry, 34, 14);
-    }
-  }
-  // Central geometric corporate diamond mark
-  ax.fillStyle = '#f0f0f0';
-  ax.save();
-  ax.translate(S / 2, S / 2);
-  ax.rotate(Math.PI / 4);
-  ax.fillRect(-20, -20, 40, 40);
-  ax.fillStyle = '#000000';
-  ax.fillRect(-10, -10, 20, 20);
-  ax.restore();
-  const alphaMap = new THREE.CanvasTexture(ac);
-  alphaMap.anisotropy = 8;
-  const pair = { map, alphaMap };
-  _procTexCache.set(key, pair);
-  return pair;
-}
-
-function makeGuardFaceTex() {
-  return cachedProcTex('guardFace', 512, 512, (x, w, h) => {
-    // Base warm Central Asian complexion
-    x.fillStyle = '#d7a57f';
-    x.fillRect(0, 0, w, h);
-
-    // Sculpted facial lighting gradient across center front (u = 0.5 -> x = 256)
-    const faceGrad = x.createRadialGradient(256, 250, 22, 256, 258, 130);
-    faceGrad.addColorStop(0, '#e8bc99');
-    faceGrad.addColorStop(0.58, '#d9a680');
-    faceGrad.addColorStop(1, '#ba8360');
-    x.fillStyle = faceGrad;
-    x.fillRect(130, 90, 252, 340);
-
-    // Dark sculpted hair covering sides, temples & back of skull
-    x.fillStyle = '#1b1817';
-    x.fillRect(0, 0, 152, h);
-    x.fillRect(360, 0, 152, h);
-    x.fillRect(0, 0, w, 132);
-    // Natural hairline arch and sideburns
-    x.beginPath();
-    x.moveTo(148, 132);
-    x.quadraticCurveTo(256, 98, 364, 132);
-    x.lineTo(364, 0);
-    x.lineTo(148, 0);
-    x.closePath();
-    x.fill();
-    for (const sgn of [-1, 1]) {
-      const sx = 256 + sgn * 104;
-      x.beginPath();
-      x.moveTo(sx, 128);
-      x.lineTo(sx + sgn * 20, 128);
-      x.lineTo(sx + sgn * 14, 286);
-      x.lineTo(sx - sgn * 4, 252);
-      x.closePath();
-      x.fill();
-    }
-
-    // Subtle cheekbone warmth & eye-socket ambient shadow
-    for (const sgn of [-1, 1]) {
-      const ex = 256 + sgn * 28.5;
-      const sock = x.createRadialGradient(ex, 246, 2, ex, 248, 22);
-      sock.addColorStop(0, 'rgba(130, 82, 58, 0.34)');
-      sock.addColorStop(1, 'rgba(130, 82, 58, 0.0)');
-      x.fillStyle = sock;
-      x.beginPath(); x.arc(ex, 248, 22, 0, Math.PI * 2); x.fill();
-
-      const cheek = x.createRadialGradient(256 + sgn * 42, 294, 4, 256 + sgn * 42, 294, 26);
-      cheek.addColorStop(0, 'rgba(202, 118, 96, 0.24)');
-      cheek.addColorStop(1, 'rgba(202, 118, 96, 0.0)');
-      x.fillStyle = cheek;
-      x.beginPath(); x.arc(256 + sgn * 42, 294, 26, 0, Math.PI * 2); x.fill();
-    }
-
-    // Calm expressive eyebrows
-    x.strokeStyle = '#1d1612';
-    x.lineCap = 'round';
-    x.lineWidth = 5.5;
-    for (const sgn of [-1, 1]) {
-      x.beginPath();
-      x.moveTo(256 + sgn * 15, 226);
-      x.quadraticCurveTo(256 + sgn * 29, 217, 256 + sgn * 44, 224);
-      x.stroke();
-    }
-
-    // Realistic eyes (sclera, dark iris, pupil, catchlight, upper lid)
-    for (const sgn of [-1, 1]) {
-      const ex = 256 + sgn * 28.5;
-      const ey = 246;
-      x.fillStyle = '#efe9e2';
-      x.beginPath();
-      x.ellipse(ex, ey, 11.5, 6.2, 0, 0, Math.PI * 2);
-      x.fill();
-      // Iris
-      x.fillStyle = '#2d1c12';
-      x.beginPath();
-      x.arc(ex, ey, 5.4, 0, Math.PI * 2);
-      x.fill();
-      // Pupil
-      x.fillStyle = '#0d0907';
-      x.beginPath();
-      x.arc(ex, ey, 2.7, 0, Math.PI * 2);
-      x.fill();
-      // Specular catchlight
-      x.fillStyle = '#ffffff';
-      x.beginPath();
-      x.arc(ex - 1.6, ey - 1.6, 1.3, 0, Math.PI * 2);
-      x.fill();
-      // Upper eyelid crease & lash line
-      x.strokeStyle = '#3b241a';
-      x.lineWidth = 2.6;
-      x.beginPath();
-      x.moveTo(ex - 12, ey);
-      x.quadraticCurveTo(ex, ey - 7.5, ex + 12, ey);
-      x.stroke();
-    }
-
-    // Nose bridge highlight & soft nostril shadow
-    const noseGrad = x.createLinearGradient(246, 250, 266, 250);
-    noseGrad.addColorStop(0, 'rgba(150,100,72,0.18)');
-    noseGrad.addColorStop(0.5, 'rgba(248,215,186,0.38)');
-    noseGrad.addColorStop(1, 'rgba(150,100,72,0.18)');
-    x.fillStyle = noseGrad;
-    x.fillRect(247, 246, 18, 46);
-    x.fillStyle = 'rgba(110, 66, 46, 0.42)';
-    x.beginPath(); x.ellipse(249, 294, 4.2, 2.6, 0, 0, Math.PI * 2); x.fill();
-    x.beginPath(); x.ellipse(263, 294, 4.2, 2.6, 0, 0, Math.PI * 2); x.fill();
-
-    // Dignified calm lips & chin shadow
-    x.fillStyle = '#b46e60';
-    x.beginPath();
-    x.moveTo(238, 333);
-    x.quadraticCurveTo(256, 325, 274, 333);
-    x.quadraticCurveTo(256, 337, 238, 333);
-    x.fill();
-    x.fillStyle = '#c88070';
-    x.beginPath();
-    x.moveTo(239, 334);
-    x.quadraticCurveTo(256, 344, 273, 334);
-    x.closePath();
-    x.fill();
-    x.strokeStyle = 'rgba(92, 48, 38, 0.65)';
-    x.lineWidth = 1.8;
-    x.beginPath();
-    x.moveTo(238, 333.5);
-    x.quadraticCurveTo(256, 335, 274, 333.5);
-    x.stroke();
-    // Subtle chin & neck jaw shadow
-    const jawShade = x.createLinearGradient(0, 365, 0, 460);
-    jawShade.addColorStop(0, 'rgba(130, 82, 58, 0.0)');
-    jawShade.addColorStop(1, 'rgba(105, 64, 44, 0.45)');
-    x.fillStyle = jawShade;
-    x.fillRect(150, 365, 212, 95);
-  });
-}
-
-function makeCCTVQuadTex() {
-  return cachedProcTex('cctvQuad', 1024, 512, (x, w, h) => {
-    x.fillStyle = '#070c14';
-    x.fillRect(0, 0, w, h);
-    const cams = [
-      { ox: 0, oy: 0, id: 'CAM-01 ФАСАД', sky: '#183454', accent: '#62d4ff', mode: 'facade' },
-      { ox: w / 2, oy: 0, id: 'CAM-02 ХОЛЛ', sky: '#1b2638', accent: '#00ff99', mode: 'lobby' },
-      { ox: 0, oy: h / 2, id: 'CAM-03 ЛИФТ', sky: '#172334', accent: '#ffd56a', mode: 'lift' },
-      { ox: w / 2, oy: h / 2, id: 'CAM-04 ВЪЕЗД', sky: '#13263d', accent: '#66eeff', mode: 'gate' },
-    ];
-    const cw = w / 2, ch = h / 2;
-    for (const c of cams) {
-      x.save();
-      x.beginPath(); x.rect(c.ox + 4, c.oy + 4, cw - 8, ch - 8); x.clip();
-      const bg = x.createLinearGradient(c.ox, c.oy, c.ox, c.oy + ch);
-      bg.addColorStop(0, c.sky);
-      bg.addColorStop(1, '#0b1018');
-      x.fillStyle = bg;
-      x.fillRect(c.ox, c.oy, cw, ch);
-
-      // Stylized camera feed scene geometry
-      if (c.mode === 'facade') {
-        x.fillStyle = '#334558';
-        x.fillRect(c.ox + 90, c.oy + 65, 320, 125);
-        x.fillStyle = '#0e478a';
-        x.fillRect(c.ox + 155, c.oy + 56, 190, 18);
-        x.fillStyle = '#5a728a';
-        for (let i = 0; i < 4; i++) x.fillRect(c.ox + 150 + i * 62, c.oy + 78, 12, 110);
-        x.fillStyle = '#2a2220';
-        x.fillRect(c.ox + 20, c.oy + 190, cw - 40, 62);
-      } else if (c.mode === 'lobby') {
-        x.fillStyle = '#2b3648';
-        x.fillRect(c.ox + 10, c.oy + 150, cw - 20, 100);
-        x.strokeStyle = 'rgba(130, 190, 255, 0.35)';
-        x.lineWidth = 2;
-        x.beginPath(); x.ellipse(c.ox + cw / 2, c.oy + 200, 180, 40, 0, 0, Math.PI * 2); x.stroke();
-        // Turnstiles silhouette
-        x.fillStyle = '#8aa0b8';
-        for (let i = 0; i < 4; i++) x.fillRect(c.ox + 150 + i * 66, c.oy + 125, 16, 65);
-        x.fillStyle = '#00ff88';
-        for (let i = 0; i < 4; i++) x.fillRect(c.ox + 153 + i * 66, c.oy + 132, 10, 5);
-      } else if (c.mode === 'lift') {
-        x.strokeStyle = '#88b8d8';
-        x.lineWidth = 3;
-        x.strokeRect(c.ox + 195, c.oy + 36, 120, 195);
-        x.fillStyle = 'rgba(90, 180, 240, 0.22)';
-        x.fillRect(c.ox + 195, c.oy + 36, 120, 195);
-        x.fillStyle = '#ffe4a8';
-        x.fillRect(c.ox + 215, c.oy + 115, 80, 105);
-      } else {
-        x.fillStyle = '#202b36';
-        x.fillRect(c.ox + 10, c.oy + 145, cw - 20, 105);
-        x.strokeStyle = '#ff6644';
-        x.lineWidth = 4;
-        x.beginPath(); x.moveTo(c.ox + 110, c.oy + 155); x.lineTo(c.ox + 370, c.oy + 155); x.stroke();
-        x.fillStyle = '#405872';
-        x.fillRect(c.ox + 340, c.oy + 90, 95, 78);
-      }
-
-      // Subtle scanlines
-      x.fillStyle = 'rgba(0, 0, 0, 0.16)';
-      for (let sy = c.oy; sy < c.oy + ch; sy += 4) x.fillRect(c.ox, sy, cw, 1);
-
-      // HUD overlay bar + live REC + timestamp
-      x.fillStyle = 'rgba(6, 12, 20, 0.72)';
-      x.fillRect(c.ox + 6, c.oy + 6, cw - 12, 28);
-      x.fillStyle = c.accent;
-      x.font = '700 15px monospace';
-      x.textAlign = 'left';
-      x.fillText(c.id, c.ox + 16, c.oy + 25);
-
-      // Red REC dot
-      x.fillStyle = '#ff2d20';
-      x.beginPath(); x.arc(c.ox + cw - 68, c.oy + 20, 5.5, 0, Math.PI * 2); x.fill();
-      x.fillStyle = '#ffffff';
-      x.font = '700 13px monospace';
-      x.fillText('REC', c.ox + cw - 56, c.oy + 24);
-
-      // Bottom timestamp
-      x.fillStyle = 'rgba(6, 12, 20, 0.65)';
-      x.fillRect(c.ox + 8, c.oy + ch - 28, 215, 20);
-      x.fillStyle = '#d4e8ff';
-      x.font = '600 13px monospace';
-      x.fillText('23.11.2026 14:35:42', c.ox + 14, c.oy + ch - 13);
-      x.restore();
-    }
-    // Crisp dark divider grid
-    x.strokeStyle = '#0e1724';
-    x.lineWidth = 6;
-    x.beginPath();
-    x.moveTo(w / 2, 0); x.lineTo(w / 2, h);
-    x.moveTo(0, h / 2); x.lineTo(w, h / 2);
-    x.stroke();
-    x.strokeRect(2, 2, w - 4, h - 4);
-  });
-}
-
-function makeRFIDScannerTex() {
-  return cachedProcTex('rfidScanner', 256, 192, (x, w, h) => {
-    x.fillStyle = '#07131f';
-    x.fillRect(0, 0, w, h);
-    x.strokeStyle = '#00d8ff';
-    x.lineWidth = 4;
-    x.strokeRect(6, 6, w - 12, h - 12);
-    x.fillStyle = '#00f5ff';
-    x.font = '700 20px "Segoe UI", Arial';
-    x.textAlign = 'center';
-    x.fillText('СКУД · ПРОПУСК', w / 2, 34);
-    x.strokeStyle = '#00ff88';
-    x.lineWidth = 5;
-    x.beginPath(); x.arc(w / 2, 102, 36, 0, Math.PI * 2); x.stroke();
-    x.beginPath(); x.moveTo(w / 2 - 16, 102); x.lineTo(w / 2 - 4, 114); x.lineTo(w / 2 + 18, 90); x.stroke();
-    x.fillStyle = '#9cffc8';
-    x.font = '700 16px monospace';
-    x.fillText('ДОСТУП ОК', w / 2, 168);
-  });
-}
-
-function makeLogbookTex() {
-  return cachedProcTex('logbook', 512, 256, (x, w, h) => {
-    x.fillStyle = '#f5f1e6';
-    x.fillRect(0, 0, w, h);
-    // Center binding shadow
-    const bg = x.createLinearGradient(w / 2 - 18, 0, w / 2 + 18, 0);
-    bg.addColorStop(0, 'rgba(0,0,0,0)');
-    bg.addColorStop(0.5, 'rgba(30,24,18,0.28)');
-    bg.addColorStop(1, 'rgba(0,0,0,0)');
-    x.fillStyle = bg;
-    x.fillRect(w / 2 - 18, 0, 36, h);
-    // Ruled ledger lines
-    x.strokeStyle = 'rgba(70, 105, 160, 0.35)';
-    x.lineWidth = 1.5;
-    for (let y = 42; y < h - 16; y += 22) {
-      x.beginPath(); x.moveTo(18, y); x.lineTo(w / 2 - 12, y); x.stroke();
-      x.beginPath(); x.moveTo(w / 2 + 12, y); x.lineTo(w - 18, y); x.stroke();
-    }
-    x.fillStyle = '#1b355c';
-    x.font = '700 14px "Segoe UI", Arial';
-    x.fillText('ЖУРНАЛ ПОСЕТИТЕЛЕЙ', 24, 28);
-    x.fillText('ВРЕМЯ · ПОДПИСЬ', w / 2 + 24, 28);
-    // Simulated neat ink entries
-    x.strokeStyle = '#1a2b4c';
-    x.lineWidth = 2;
-    for (let r = 0; r < 6; r++) {
-      const ry = 56 + r * 22;
-      x.beginPath(); x.moveTo(26, ry); x.lineTo(150 + (r % 3) * 20, ry - 1); x.stroke();
-      x.beginPath(); x.moveTo(w / 2 + 26, ry); x.lineTo(w / 2 + 115 + (r % 2) * 35, ry - 2); x.stroke();
-    }
-  });
-}
-
-function makeMagazineTex(title, sub, bgHex, accentHex) {
-  return cachedProcTex(`mag_${title}`, 256, 384, (x, w, h) => {
-    x.fillStyle = bgHex;
-    x.fillRect(0, 0, w, h);
-    x.fillStyle = accentHex;
-    x.fillRect(0, 0, w, 16);
-    x.fillRect(24, 150, w - 48, 120);
-    x.fillStyle = '#ffffff';
-    x.font = '800 28px "Segoe UI", Arial';
-    x.fillText(title, 24, 72);
-    x.font = '600 18px "Segoe UI", Arial';
-    x.fillStyle = 'rgba(255,255,255,0.82)';
-    x.fillText(sub, 24, 108);
-  });
-}
-
-function makeExitSignTex() {
-  return cachedProcTex('exitSign', 256, 96, (x, w, h) => {
-    const g = x.createLinearGradient(0, 0, w, 0);
-    g.addColorStop(0, '#076b37');
-    g.addColorStop(1, '#0b8c48');
-    x.fillStyle = g;
-    x.fillRect(0, 0, w, h);
-    x.strokeStyle = '#b4ffd6';
-    x.lineWidth = 4;
-    x.strokeRect(4, 4, w - 8, h - 8);
-    x.fillStyle = '#f2fff8';
-    x.font = '800 42px "Segoe UI", Arial';
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    x.fillText('ВЫХОД ➔', w / 2, h / 2 + 2);
-  });
-}
-
-function makeBadgeTex() {
-  return cachedProcTex('secBadge', 128, 128, (x, w, h) => {
-    x.fillStyle = '#d9b456';
-    x.fillRect(0, 0, w, h);
-    x.fillStyle = '#0c3e7e';
-    x.beginPath(); x.arc(w / 2, h / 2, 42, 0, Math.PI * 2); x.fill();
-    x.strokeStyle = '#f7df8c';
-    x.lineWidth = 6;
-    x.stroke();
-    x.fillStyle = '#ffd740';
-    x.beginPath(); x.arc(w / 2, h / 2, 16, 0, Math.PI * 2); x.fill();
-  });
-}
-
-function makeFaceIDTerminalTex() {
-  return cachedProcTex('faceIdTerminalTex', 192, 288, (x, w, h) => {
-    const g = x.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#071422');
-    g.addColorStop(1, '#0c233a');
-    x.fillStyle = g;
-    x.fillRect(0, 0, w, h);
-    x.strokeStyle = 'rgba(56,216,255,0.45)';
-    x.lineWidth = 4;
-    x.strokeRect(8, 8, w - 16, h - 16);
-    // Camera lens ring at top
-    x.fillStyle = '#05080d';
-    x.beginPath(); x.arc(w / 2, 26, 10, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#2288ff';
-    x.beginPath(); x.arc(w / 2, 26, 4, 0, Math.PI * 2); x.fill();
-    // Face scan reticle
-    x.strokeStyle = '#00f0ff';
-    x.lineWidth = 4;
-    const rx = 44, ry = 56, rw = w - 88, rh = 110, c = 18;
-    for (const [cx, cy, sx, sy] of [
-      [rx, ry, 1, 1], [rx + rw, ry, -1, 1], [rx, ry + rh, 1, -1], [rx + rw, ry + rh, -1, -1],
-    ]) {
-      x.beginPath();
-      x.moveTo(cx + sx * c, cy); x.lineTo(cx, cy); x.lineTo(cx, cy + sy * c);
-      x.stroke();
-    }
-    x.fillStyle = 'rgba(0,224,255,0.18)';
-    x.beginPath(); x.arc(w / 2, 104, 24, 0, Math.PI * 2); x.fill();
-    x.beginPath(); x.arc(w / 2, 152, 34, Math.PI, Math.PI * 2); x.fill();
-    // Status banner
-    x.fillStyle = '#00e68a';
-    x.font = '700 22px "Segoe UI", Arial';
-    x.textAlign = 'center';
-    x.fillText('СКУД · FACE ID', w / 2, 212);
-    x.fillStyle = '#9cd8ff';
-    x.font = '600 16px "Segoe UI", Arial';
-    x.fillText('КАРТА / ПРОПУСК', w / 2, 244);
-  });
-}
-
-/* ============================================================ TURNSTILES */
-function buildTurnstiles(scene, y, M, colliders) {
-  const group = new THREE.Group();
-  group.name = 'turnstiles';
-  group.position.y = y;
-
-  const floorY = 0.04; // flush on top of ground-floor marble slab
-  const turnstileZ = 8.2;
-  const positions = [-1.30, 0, 1.30]; // 3 wide clear lanes
-  const cabinetXs = [-1.95, -0.65, 0.65, 1.95];
-  const gates = [];
-
-  const steelMat = mat(M, 'brushedSteel', 'chrome');
-  const titanMat = mat(M, 'darkTitanium', 'metalDark');
-  const chromeMat = mat(M, 'chrome', 'brushedSteel');
-  const glassWingMat = cachedMaterial({
-    type: 'physical', color: 0xe6f7ff, transparent: true, opacity: 0.16,
-    roughness: 0.02, metalness: 0.02, ior: 1.52, reflectivity: 0.96,
-    clearcoat: 1.0, clearcoatRoughness: 0.02, envMapIntensity: 1.45,
-    side: THREE.DoubleSide, depthWrite: false,
-  });
-  const stripeTex = makeGlassStripeTextures();
-  const glassStripeMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff, map: stripeTex.map, alphaMap: stripeTex.alphaMap,
-    transparent: true, opacity: 0.24, roughness: 0.4, metalness: 0.05,
-    side: THREE.DoubleSide, depthWrite: false,
-  });
-  const readerTex = makeTurnstileReaderTex();
-  const readerMat = new THREE.MeshStandardMaterial({
-    map: readerTex, emissive: 0xffffff, emissiveMap: readerTex, emissiveIntensity: 0.72,
-    roughness: 0.25, metalness: 0.1,
-  });
-  const faceIdTex = makeFaceIDTerminalTex();
-  const faceIdMat = new THREE.MeshStandardMaterial({
-    map: faceIdTex, emissive: 0xffffff, emissiveMap: faceIdTex, emissiveIntensity: 0.68,
-    roughness: 0.22, metalness: 0.05,
-  });
-  const arrowIdleTex = makeTurnstileArrowTex(false);
-  const arrowActiveTex = makeTurnstileArrowTex(true);
-  const ledStripIdleMat = cachedMaterial({ color: 0x00e68a, emissive: 0x00c878, emissiveIntensity: 0.7, roughness: 0.3 });
-  const lensMat = cachedMaterial({ color: 0x080a0f, roughness: 0.1, metalness: 0.3, envMapIntensity: 1.4 });
-
-  const readerPadGeo = new THREE.PlaneGeometry(0.115, 0.115);
-  readerPadGeo.rotateX(-Math.PI / 2);
-  const bezelHousingGeo = new THREE.BoxGeometry(0.105, 0.068, 0.026);
-  const indicatorGeo = new THREE.PlaneGeometry(0.090, 0.054);
-  const ledStripGeo = new THREE.BoxGeometry(0.14, 0.008, 0.012);
-  const faceStemGeo = new THREE.CylinderGeometry(0.014, 0.016, 0.24, 10);
-  const faceBodyGeo = new THREE.BoxGeometry(0.11, 0.16, 0.022);
-  const faceScreenGeo = new THREE.PlaneGeometry(0.094, 0.142);
-  const sensorBarGeo = new THREE.BoxGeometry(0.006, 0.042, 0.74);
-  const sensorLensGeo = new THREE.CylinderGeometry(0.010, 0.010, 0.008, 12);
-  sensorLensGeo.rotateZ(Math.PI / 2);
-
-  // Per-cabinet indicator materials so adjacent housings highlight smoothly per lane
-  const cabinetIndicators = [];
-  const tsBatch = new Batch();
-
-  for (let i = 0; i < cabinetXs.length; i++) {
-    const bx = cabinetXs[i];
-    const cabM = new THREE.Matrix4().makeTranslation(bx, floorY, turnstileZ);
-    const prevP = pushParent(tsBatch, cabM);
-
-    // Illuminated RFID contactless pass card-reader pads on front & rear ends of top deck
-    for (const rz of [0.39, -0.39]) {
-      const rm = new THREE.Matrix4().makeTranslation(0, 0.948, rz);
-      if (rz < 0) rm.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
-      tsBatch.add(readerPadGeo, readerMat, rm);
-    }
-
-    // Upright Hikvision/PERCo-style Face-ID biometric terminal on entry end of each СКУД pedestal
-    if (i < cabinetXs.length - 1) {
-      const fx = 0.035, fz = 0.24;
-      tsBatch.add(faceStemGeo, chromeMat, new THREE.Matrix4().makeTranslation(fx, 1.06, fz));
-      const tiltQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.18, -0.15, 0, 'YXZ'));
-      tsBatch.add(faceBodyGeo, titanMat, new THREE.Matrix4().compose(new THREE.Vector3(fx, 1.24, fz), tiltQ, new THREE.Vector3(1, 1, 1)));
-      const scrM = new THREE.Matrix4().compose(new THREE.Vector3(fx, 1.24, fz), tiltQ, new THREE.Vector3(1, 1, 1))
-        .multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.012));
-      tsBatch.add(faceScreenGeo, faceIdMat, scrM);
-    }
-
-    // Recessed angled front & rear LED directional lane-status indicators + green СКУД trim strip
-    const indMat = new THREE.MeshStandardMaterial({
-      map: arrowIdleTex, emissive: 0xffffff, emissiveMap: arrowIdleTex, emissiveIntensity: 0.85,
-      roughness: 0.18, metalness: 0.1,
-    });
-    cabinetIndicators.push(indMat);
-    for (const dirZ of [1, -1]) {
-      const bezQ = new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(dirZ * -0.34, dirZ < 0 ? Math.PI : 0, 0, 'YXZ')
-      );
-      const bezM = new THREE.Matrix4().compose(new THREE.Vector3(0, 0.78, dirZ * 0.585), bezQ, new THREE.Vector3(1, 1, 1));
-      tsBatch.add(bezelHousingGeo, titanMat, bezM);
-      tsBatch.add(ledStripGeo, ledStripIdleMat, new THREE.Matrix4().makeTranslation(0, 0.90, dirZ * 0.57));
-
-      const face = new THREE.Mesh(indicatorGeo, indMat);
-      face.position.set(bx, floorY + 0.78, turnstileZ + dirZ * 0.585);
-      face.quaternion.copy(bezQ);
-      face.translateZ(0.014);
-      group.add(face);
-    }
-
-    // Recessed black infrared optical sensor bars & lenses along inner lane faces
-    const sensorSides = i === 0 ? [1] : i === cabinetXs.length - 1 ? [-1] : [-1, 1];
-    for (const sgn of sensorSides) {
-      for (const sy of [0.36, 0.66]) {
-        tsBatch.add(sensorBarGeo, titanMat, new THREE.Matrix4().makeTranslation(sgn * 0.084, sy, 0));
-        for (const lz of [-0.30, -0.10, 0.10, 0.30]) {
-          tsBatch.add(sensorLensGeo, lensMat, new THREE.Matrix4().makeTranslation(sgn * 0.087, sy, lz));
-        }
-      }
-    }
-
-    tsBatch.setParent(prevP);
-
-    // Compact collider for each solid cabinet footprint (never blocks the 3 lanes!)
-    if (colliders) {
-      colliders.push({
-        type: 'rect', x0: bx - 0.095, x1: bx + 0.095,
-        z0: turnstileZ - 0.62, z1: turnstileZ + 0.62,
-        y0: PODIUM, y1: PODIUM + 1.15,
-      });
-    }
-  }
-
-  // Load compact brushed stainless speedgate.glb СКУД housings
-  const sgPromise = loadGLB('./assets/models/speedgate.glb')
-    .then((gltf) => {
-      for (const bx of cabinetXs) {
-        const cab = prepareModel(gltf.scene.clone(true), {
-          groundY: null,
-          centerXZ: true,
-          envMapIntensity: 1.35,
-          onMesh(obj) {
-            const m = obj.material;
-            if (!m) return;
-            if (m.name === 'GateSteel') {
-              m.metalness = 0.94;
-              m.roughness = 0.18;
-              m.envMapIntensity = 1.45;
-            } else if (m.name === 'GateObsidian') {
-              m.color.setHex(0x090c12);
-              m.metalness = 0.22;
-              m.roughness = 0.05;
-              m.envMapIntensity = 1.65;
-            } else if (m.name === 'GatePlinth') {
-              m.metalness = 0.60;
-              m.roughness = 0.42;
-              m.envMapIntensity = 0.9;
-            }
-          },
-        });
-        cab.scale.set(0.84, 0.96, 0.88);
-        cab.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(cab);
-        cab.position.x = bx;
-        cab.position.y += floorY - box.min.y;
-        cab.position.z = turnstileZ;
-        group.add(cab);
-      }
-    })
-    .catch(() => {});
-  _interiorPending.push(sgPromise);
-
-  // Tempered-glass swing barrier wings with rotary chrome hinge posts & crisp safety stripes
-  const hingeGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.84, 16);
-  const clampGeo = new THREE.BoxGeometry(0.084, 0.052, 0.030);
-  const wingGeo = new THREE.BoxGeometry(0.49, 0.76, 0.011);
-  const stripeGeo = new THREE.PlaneGeometry(0.45, 0.12);
-
-  const makeWing = (pivotX, sideSign) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(pivotX, floorY + 0.49, turnstileZ);
-
-    const hinge = new THREE.Mesh(hingeGeo, chromeMat);
-    pivot.add(hinge);
-
-    for (const cy of [-0.33, 0.33]) {
-      const clampMesh = new THREE.Mesh(clampGeo, steelMat);
-      clampMesh.position.set(sideSign * 0.048, cy, 0);
-      pivot.add(clampMesh);
-    }
-
-    const wing = new THREE.Mesh(wingGeo, glassWingMat);
-    wing.position.set(sideSign * 0.268, 0, 0);
-    const stripe = new THREE.Mesh(stripeGeo, glassStripeMat);
-    stripe.position.set(sideSign * 0.268, 0, 0);
-    stripe.renderOrder = 1;
-    pivot.add(wing, stripe);
-    group.add(pivot);
-    return pivot;
-  };
-
-  for (let idx = 0; idx < positions.length; idx++) {
-    const px = positions[idx];
-    const leftPivot = makeWing(px - 0.542, 1);
-    const rightPivot = makeWing(px + 0.542, -1);
-    gates.push({
-      leftPivot,
-      rightPivot,
-      leftIndMat: cabinetIndicators[idx],
-      rightIndMat: cabinetIndicators[idx + 1],
-      arrowIdleTex,
-      arrowActiveTex,
-      x: px,
-      z: turnstileZ,
-      open: 0,
-      dir: 1,
-      active: false,
-    });
-  }
-
-  // Brushed-chrome tubular guide stanchion rails flanking outer left & right turnstiles
-  const postGeo = new THREE.CylinderGeometry(0.023, 0.023, 0.90, 14);
-  const flangeGeo = new THREE.CylinderGeometry(0.045, 0.115, 0.036, 16);
-  const capGeo = new THREE.SphereGeometry(0.024, 12, 8);
-
-  const addStanchionSegment = (x0, z0, x1, z1, withGlass = false) => {
-    for (const [sx, sz] of [[x0, z0], [x1, z1]]) {
-      tsBatch.add(flangeGeo, chromeMat, new THREE.Matrix4().makeTranslation(sx, floorY + 0.018, sz));
-      tsBatch.add(postGeo, chromeMat, new THREE.Matrix4().makeTranslation(sx, floorY + 0.47, sz));
-      tsBatch.add(capGeo, chromeMat, new THREE.Matrix4().makeTranslation(sx, floorY + 0.92, sz));
-    }
-    const dx = x1 - x0, dz = z1 - z0;
-    const len = Math.hypot(dx, dz);
-    const ry = Math.atan2(dx, dz);
-    for (const railY of [floorY + 0.86, floorY + 0.46]) {
-      const rGeo = new THREE.CylinderGeometry(0.015, 0.015, len, 10);
-      rGeo.rotateX(Math.PI / 2);
-      const rm = new THREE.Matrix4().compose(
-        new THREE.Vector3((x0 + x1) / 2, railY, (z0 + z1) / 2),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
-        new THREE.Vector3(1, 1, 1)
-      );
-      tsBatch.add(rGeo, chromeMat, rm);
-    }
-    if (withGlass && len > 0.25) {
-      tsBatch.box(glassWingMat, 0.010, 0.34, len - 0.06, (x0 + x1) / 2, floorY + 0.66, (z0 + z1) / 2, ry);
-    }
-  };
-
-  addStanchionSegment(2.04, turnstileZ, 4.10, turnstileZ, true);
-  addStanchionSegment(-2.04, turnstileZ, -3.72, turnstileZ, true);
-  if (colliders) {
-    colliders.push({ type: 'rect', x0: 2.02, x1: 4.12, z0: turnstileZ - 0.08, z1: turnstileZ + 0.08, y0: PODIUM, y1: PODIUM + 1.05 });
-    colliders.push({ type: 'rect', x0: -3.74, x1: -2.02, z0: turnstileZ - 0.08, z1: turnstileZ + 0.08, y0: PODIUM, y1: PODIUM + 1.05 });
-  }
-
-  tsBatch.build(group, { cast: true, receive: true, name: 'turnstiles-static' });
-  scene.add(group);
-  return gates;
-}
-
-/* ============================================================ SEMICIRCULAR STAIRS */
 const _stairUp = new THREE.Vector3(0, 1, 0);
 function addStairRailSeg(batch, railMat, x0, y0, z0, x1, y1, z1, radius = 0.032) {
   const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
@@ -1800,328 +927,23 @@ function hall(batch, M, colliders) {
   }
 }
 
-/* ============================================================ SCULPTED SECURITY OFFICER */
-function buildSecurityOfficer(batch, M, parentGroup, gx, floorY, gz, ry) {
-  const localOrigin = new THREE.Matrix4().compose(
-    new THREE.Vector3(gx, floorY, gz),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
-    new THREE.Vector3(1, 1, 1)
-  );
-  const prev = pushParent(batch, localOrigin);
-
-  const leatherMat = mat(M, 'leatherBlack', 'fabric');
-  const chromeMat = mat(M, 'chrome', 'brushedSteel');
-  const titanMat = mat(M, 'darkTitanium', 'metalDark');
-  const brassMat = mat(M, 'brushedBrass', 'chrome');
-  const uniformMat = cachedMaterial({ color: 0x162447, roughness: 0.68, metalness: 0.04, envMapIntensity: 0.35 });
-  const shirtMat = cachedMaterial({ color: 0xf4f6fa, roughness: 0.72, metalness: 0 });
-  const tieMat = cachedMaterial({ color: 0x0e1830, roughness: 0.42, metalness: 0.08 });
-  const skinMat = cachedMaterial({ color: 0xd7a57f, roughness: 0.56, metalness: 0 });
-  const shoeMat = cachedMaterial({ color: 0x111318, roughness: 0.20, metalness: 0.15, envMapIntensity: 1.1 });
-  const hairMat = cachedMaterial({ color: 0x1b1817, roughness: 0.85, metalness: 0.02 });
-  const visorMat = cachedMaterial({
-    type: 'physical', color: 0x0b0d12, roughness: 0.08, metalness: 0.25,
-    clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.8,
-  });
-
-  const cx = 0.04, cz = -0.54;
-
-  // --- Static Ergonomic High-Back Ribbed Leather Executive Swivel Chair ---
-  // 5-star brushed-chrome base + dual-wheel casters touching floor
-  batch.cyl(chromeMat, 0.042, 0.052, 0.12, 12, cx, 0.11, cz);
-  batch.cyl(titanMat, 0.026, 0.026, 0.26, 10, cx, 0.28, cz);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    const lx = cx + Math.sin(a) * 0.15;
-    const lz = cz + Math.cos(a) * 0.15;
-    const legM = new THREE.Matrix4().compose(
-      new THREE.Vector3(lx, 0.068, lz),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(0.18, a, 0, 'YXZ')),
-      new THREE.Vector3(1, 1, 1)
-    );
-    batch.add(new THREE.BoxGeometry(0.032, 0.024, 0.29), chromeMat, legM);
-    const wx = cx + Math.sin(a) * 0.275;
-    const wz = cz + Math.cos(a) * 0.275;
-    batch.cyl(chromeMat, 0.010, 0.010, 0.03, 8, wx, 0.042, wz);
-    const wheelGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.036, 12);
-    wheelGeo.rotateZ(Math.PI / 2);
-    batch.add(wheelGeo, titanMat, new THREE.Matrix4().compose(
-      new THREE.Vector3(wx, 0.024, wz),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, a, 0)),
-      new THREE.Vector3(1, 1, 1)
-    ));
-  }
-  // Contoured seat base + padded leather seat cushion + bolsters
-  batch.box(titanMat, 0.44, 0.04, 0.44, cx, 0.43, cz);
-  const seatGeo = new THREE.CapsuleGeometry(0.048, 0.36, 6, 12);
-  seatGeo.rotateZ(Math.PI / 2);
-  batch.add(seatGeo, leatherMat, new THREE.Matrix4().compose(
-    new THREE.Vector3(cx, 0.49, cz + 0.02), new THREE.Quaternion(), new THREE.Vector3(1, 0.85, 2.4)
-  ));
-  // High contoured ergonomic backrest with 7 horizontal quilted leather ribs
-  const backTilt = -0.11;
-  const backFrameM = new THREE.Matrix4().compose(
-    new THREE.Vector3(cx, 0.91, cz - 0.22),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(backTilt, 0, 0)),
-    new THREE.Vector3(1, 1, 1)
-  );
-  batch.add(new THREE.BoxGeometry(0.44, 0.74, 0.05), titanMat, backFrameM);
-  const ribGeo = new THREE.CapsuleGeometry(0.030, 0.34, 6, 12);
-  ribGeo.rotateZ(Math.PI / 2);
-  for (let r = 0; r < 7; r++) {
-    const ryOff = -0.26 + r * 0.088;
-    const rm = new THREE.Matrix4().compose(
-      new THREE.Vector3(cx, 0.90 + ryOff * Math.cos(backTilt), cz - 0.185 - ryOff * Math.sin(backTilt)),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(backTilt, 0, 0)),
-      new THREE.Vector3(1, 1, 0.85)
-    );
-    batch.add(ribGeo, leatherMat, rm);
-  }
-  // Sculpted chair headrest pad + brushed-chrome loop armrests
-  const headRestGeo = new THREE.CapsuleGeometry(0.042, 0.24, 6, 12);
-  headRestGeo.rotateZ(Math.PI / 2);
-  batch.add(headRestGeo, leatherMat, new THREE.Matrix4().compose(
-    new THREE.Vector3(cx, 1.32, cz - 0.21),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0, 0)),
-    new THREE.Vector3(1, 1.2, 0.85)
-  ));
-  for (const s of [-1, 1]) {
-    batch.box(chromeMat, 0.028, 0.20, 0.032, cx + s * 0.245, 0.56, cz + 0.02);
-    batch.box(leatherMat, 0.056, 0.030, 0.26, cx + s * 0.245, 0.67, cz + 0.04);
-  }
-
-  // --- Static Officer Seated Lower Body (pelvis, thighs, shins, Oxford shoes under desk) ---
-  for (const s of [-1, 1]) {
-    const lx = cx + s * 0.105;
-    const thighGeo = new THREE.CapsuleGeometry(0.072, 0.26, 6, 12);
-    thighGeo.rotateX(Math.PI / 2);
-    batch.add(thighGeo, uniformMat, new THREE.Matrix4().makeTranslation(lx, 0.565, cz + 0.14));
-    const shinGeo = new THREE.CapsuleGeometry(0.058, 0.34, 6, 12);
-    batch.add(shinGeo, uniformMat, new THREE.Matrix4().makeTranslation(lx, 0.31, cz + 0.30));
-    const shoeGeo = new THREE.CapsuleGeometry(0.044, 0.13, 6, 10);
-    shoeGeo.rotateX(Math.PI / 2);
-    batch.add(shoeGeo, shoeMat, new THREE.Matrix4().compose(
-      new THREE.Vector3(lx, 0.036, cz + 0.36), new THREE.Quaternion(), new THREE.Vector3(1, 0.72, 1.1)
-    ));
-  }
-  batch.setParent(prev);
-
-  // --- GLB Security Officer Seated Behind Reception Desk ---
-  const officerRoot = new THREE.Group();
-  officerRoot.name = 'security-officer';
-  officerRoot.position.set(gx, floorY, gz);
-  officerRoot.rotation.y = ry;
-
-  const seatAnchor = new THREE.Group();
-  seatAnchor.position.set(cx, 0, cz);
-  officerRoot.add(seatAnchor);
-  parentGroup.add(officerRoot);
-
-  let officerModel = null;
-  let headTarget = null;
-  const offPromise = loadGLB('./assets/models/officer.glb')
-    .then((gltf) => {
-      const m = gltf.scene.clone(true);
-      m.scale.setScalar(1.04); // ~1.78m adult stature in seated desk posture
-      prepareModel(m, {
-        groundY: null,
-        envMapIntensity: 0.45,
-        onMesh(obj) {
-          const mt = obj.material;
-          if (!mt) return;
-          if (mt.name === 'OfficerGold') {
-            mt.metalness = 0.9;
-            mt.roughness = 0.22;
-            mt.envMapIntensity = 1.35;
-          } else if (mt.name === 'OfficerVisor') {
-            mt.roughness = 0.06;
-            mt.envMapIntensity = 1.5;
-          } else if (mt.name === 'OfficerSkin') {
-            mt.roughness = 0.58;
-            mt.envMapIntensity = 0.28;
-          }
-        },
-      });
-      // Verify Box3 at load time and ground seated hips cleanly onto executive chair seat (y = 0.50)
-      const box = new THREE.Box3().setFromObject(m);
-      m.position.y += 0.50 - box.min.y;
-      seatAnchor.add(m);
-      officerModel = m;
-      headTarget = m.getObjectByName('LeePerrySmith') || null;
-      return m;
-    })
-    .catch(() => null);
-  _interiorPending.push(offPromise);
-
-  // World position of guard desk for proximity glance
-  const worldGuardPos = new THREE.Vector3(gx, PODIUM, gz);
-
-  return {
-    update(dt, elapsed, playerPos) {
-      if (!officerModel) return;
-      const breath = Math.sin(elapsed * 1.65);
-      seatAnchor.scale.set(1 + breath * 0.004, 1 + breath * 0.006, 1 + breath * 0.009);
-
-      let targetYaw = Math.sin(elapsed * 0.38) * 0.14;
-      if (playerPos && Math.abs(playerPos.y - PODIUM) < 1.5) {
-        const dx = playerPos.x - worldGuardPos.x;
-        const dz = playerPos.z - worldGuardPos.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 4.8 && dz > 0.2) {
-          const worldAngle = Math.atan2(dx, dz);
-          const localRel = Math.max(-0.45, Math.min(0.45, worldAngle - ry));
-          const blend = 1 - dist / 4.8;
-          targetYaw = THREE.MathUtils.lerp(targetYaw, localRel, blend * 0.68);
-        }
-      }
-      if (headTarget) {
-        headTarget.rotation.y += (targetYaw - headTarget.rotation.y) * Math.min(1, dt * 3.0);
-      } else {
-        seatAnchor.rotation.y += (targetYaw * 0.45 - seatAnchor.rotation.y) * Math.min(1, dt * 2.5);
-      }
-    },
-  };
-}
-
-/* ============================================================ GUARD POST (left of entry, rotated sideways facing +X) */
-function guardPost(batch, M, colliders, parentGroup) {
-  const gx = -4.25, gz = 10.65;
-  const floorY = 0.04;
-  const ry = Math.PI / 2;
-  const m4 = new THREE.Matrix4().compose(
-    new THREE.Vector3(gx, floorY, gz),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
-    new THREE.Vector3(1, 1, 1));
-  const prev = pushParent(batch, m4);
-
-  const neroMat = mat(M, 'neroMarble', 'graniteDark');
-  const slatMat = mat(M, 'walnutSlat', 'walnutDoor');
-  const brassMat = mat(M, 'brushedBrass', 'chrome');
-  const chromeMat = mat(M, 'chrome', 'brushedSteel');
-  const titanMat = mat(M, 'darkTitanium', 'metalDark');
-  const frostedMat = mat(M, 'frostedGlass', 'glass');
-  const coveLedMat = cachedMaterial({ color: 0xffe4b4, emissive: 0xffc870, emissiveIntensity: 0.95, roughness: 0.3 });
-  const haloLedMat = cachedMaterial({ color: 0x70e0ff, emissive: 0x35b8ff, emissiveIntensity: 0.85, roughness: 0.35 });
-
-  // 1. Chamfered/curved two-tier luxury Nero Marquina & walnut-slat reception counter
-  // Recessed dark toe-kick plinth + warm under-plinth LED cove glow
-  batch.box(titanMat, 2.48, 0.065, 0.72, 0, 0.0325, 0.02);
-  batch.box(coveLedMat, 2.42, 0.020, 0.02, 0, 0.045, 0.39);
-
-  // Curved 5-segment lower front apron (walnut slats recessed between Nero Marquina marble piers + brass strips)
-  const frontSegs = 5;
-  const segW = 2.02 / frontSegs;
-  for (let i = 0; i < frontSegs; i++) {
-    const sx = -1.01 + (i + 0.5) * segW;
-    const curveZ = 0.38 + Math.cos((i - 2) * 0.45) * 0.045;
-    const segRy = -(i - 2) * 0.055;
-    batch.box(slatMat, segW + 0.01, 0.68, 0.06, sx, 0.46, curveZ, segRy);
-    batch.box(brassMat, segW + 0.015, 0.018, 0.072, sx, 0.12, curveZ + 0.006, segRy);
-    batch.box(brassMat, segW + 0.015, 0.018, 0.072, sx, 0.80, curveZ + 0.006, segRy);
-  }
-  // Chamfered Nero Marquina marble end piers & side returns
-  for (const sgn of [-1, 1]) {
-    batch.box(neroMat, 0.28, 0.86, 0.78, sgn * 1.15, 0.495, 0.01);
-    batch.box(brassMat, 0.016, 0.84, 0.02, sgn * 1.015, 0.495, 0.39);
-  }
-  // Operator inner marble worktop (y = 0.74..0.78) + front marble transaction fascia (y = 0.82..0.92)
-  batch.box(neroMat, 2.52, 0.042, 0.72, 0, 0.76, -0.02);
-  batch.box(neroMat, 2.56, 0.11, 0.22, 0, 0.885, 0.33);
-  // Warm recessed under-counter LED cove strip tucked under overhanging marble cap
-  batch.box(coveLedMat, 2.42, 0.018, 0.02, 0, 0.825, 0.435);
-
-  // Frosted tempered-glass upper visitor transaction ledge on brushed-chrome cylindrical standoffs
-  // Placed along visitor pass-check right wing so sightline to seated officer stays open!
-  const ledgeX = 0.42, ledgeZ = 0.34;
-  for (const [sx, sz] of [[-0.58, -0.08], [0.58, -0.08], [-0.58, 0.08], [0.58, 0.08]]) {
-    batch.cyl(chromeMat, 0.016, 0.016, 0.095, 10, ledgeX + sx, 0.985, ledgeZ + sz);
-  }
-  batch.box(frostedMat, 1.34, 0.018, 0.26, ledgeX, 1.04, ledgeZ);
-
-  // 2. Dual thin-bezel widescreen CCTV monitors on articulated chrome monitor arms
-  const cctvMat = cachedMaterial({
-    map: makeCCTVQuadTex(), emissive: 0xffffff, emissiveMap: makeCCTVQuadTex(),
-    emissiveIntensity: 0.78, roughness: 0.35, metalness: 0.05, envMapIntensity: 0.2,
-  });
-  const monGroupM = new THREE.Matrix4().compose(
-    new THREE.Vector3(-0.74, 0.78, 0.04),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 2.05, 0)),
-    new THREE.Vector3(1, 1, 1)
-  );
-  const prevMon = pushParent(batch, monGroupM);
-  batch.cyl(chromeMat, 0.022, 0.026, 0.40, 10, 0, 0.20, -0.08);
-  batch.cyl(titanMat, 0.06, 0.07, 0.016, 12, 0, 0.008, -0.08);
-  for (const s of [-1, 1]) {
-    batch.box(chromeMat, 0.22, 0.022, 0.022, s * 0.11, 0.32, -0.05, -s * 0.15);
-    const sx = s * 0.235, sy = 0.32, sz = 0.02;
-    const sRy = -s * 0.18;
-    batch.box(titanMat, 0.44, 0.26, 0.016, sx, sy, sz, sRy);
-    batch.box(cctvMat, 0.41, 0.23, 0.006, sx + Math.sin(sRy) * 0.009, sy, sz + Math.cos(sRy) * 0.009, sRy);
-  }
-  batch.setParent(prevMon);
-
-  // 3. Desk accessories: blotter pad, keyboard & mouse, VoIP phone, RFID scanner, open logbook, pen stand, brass lamp
-  batch.box(mat(M, 'leatherBlack'), 0.68, 0.008, 0.34, 0.04, 0.785, -0.10);
-  batch.box(titanMat, 0.34, 0.014, 0.12, 0.02, 0.796, -0.08);
-  batch.box(titanMat, 0.058, 0.018, 0.095, 0.24, 0.796, -0.12);
-
-  // Open printed visitor logbook + pen stand
-  const logMat = cachedMaterial({ map: makeLogbookTex(), roughness: 0.85, metalness: 0 });
-  batch.box(cachedMaterial({ color: 0x4b1c20, roughness: 0.6 }), 0.34, 0.016, 0.24, -0.22, 0.789, -0.02, -0.10);
-  batch.box(logMat, 0.32, 0.008, 0.22, -0.22, 0.798, -0.02, -0.10);
-  batch.cyl(brassMat, 0.028, 0.032, 0.016, 10, -0.02, 0.789, 0.12);
-  const penM = new THREE.Matrix4().compose(
-    new THREE.Vector3(-0.01, 0.84, 0.12),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, -0.18)),
-    new THREE.Vector3(1, 1, 1)
-  );
-  batch.add(new THREE.CylinderGeometry(0.005, 0.004, 0.14, 6), chromeMat, penM);
-
-  // VoIP desk phone
-  batch.box(titanMat, 0.19, 0.045, 0.17, 0.56, 0.805, -0.10, -0.25);
-  batch.box(cachedMaterial({ color: 0x164a78, emissive: 0x3088cc, emissiveIntensity: 0.7 }), 0.08, 0.01, 0.05, 0.54, 0.832, -0.12, -0.25);
-  batch.box(titanMat, 0.045, 0.035, 0.16, 0.62, 0.835, -0.10, -0.25);
-
-  // Contactless RFID visitor-badge scanner/printer
-  const rfidMat = cachedMaterial({
-    map: makeRFIDScannerTex(), emissive: 0xffffff, emissiveMap: makeRFIDScannerTex(),
-    emissiveIntensity: 0.75, roughness: 0.3,
-  });
-  batch.box(titanMat, 0.18, 0.09, 0.15, 0.82, 0.825, 0.08, -0.20);
-  batch.box(rfidMat, 0.13, 0.01, 0.10, 0.82, 0.873, 0.08, -0.20);
-  batch.box(cachedMaterial({ color: 0xf4f6fa, roughness: 0.45 }), 0.085, 0.005, 0.055, 0.84, 0.80, 0.18, -0.20);
-
-  // Brushed-brass architectural desk lamp on left wing
-  batch.cyl(brassMat, 0.085, 0.095, 0.022, 16, -1.04, 0.792, -0.08);
-  batch.cyl(brassMat, 0.012, 0.014, 0.34, 10, -1.04, 0.96, -0.08);
-  batch.box(brassMat, 0.18, 0.014, 0.014, -0.96, 1.12, -0.08, 0, 0, -0.22);
-  batch.cyl(brassMat, 0.045, 0.075, 0.075, 14, -0.89, 1.08, -0.08);
-  batch.cyl(coveLedMat, 0.055, 0.055, 0.012, 12, -0.89, 1.045, -0.08);
-
-  // 4. Framed halo-backlit ICA architectural feature wall directly behind the officer
-  const standZ = -0.96;
-  batch.box(titanMat, 2.66, 0.08, 0.24, 0, 0.04, standZ);
-  batch.box(slatMat, 2.60, 3.12, 0.10, 0, 1.60, standZ);
-  for (const sgn of [-1, 1]) {
-    batch.box(neroMat, 0.12, 3.14, 0.14, sgn * 1.26, 1.61, standZ);
-    batch.box(brassMat, 0.018, 3.12, 0.15, sgn * 1.19, 1.60, standZ);
-  }
-  // Soft perimeter halo backlight + chamfered brushed-aluminum bezel framing ICA display
-  batch.box(haloLedMat, 2.38, 1.28, 0.03, 0, 2.24, standZ + 0.055);
-  batch.box(chromeMat, 2.32, 1.22, 0.05, 0, 2.24, standZ + 0.075);
-  batch.box(mat(M, 'icaBanner', 'signBlue'), 2.22, 1.12, 0.02, 0, 2.24, standZ + 0.102);
-
-  batch.setParent(prev);
-
-  // Sculpted live-animated Security Officer + Executive Chair
-  const guardRig = buildSecurityOfficer(batch, M, parentGroup, gx, floorY, gz, ry);
-
-  colliders.push({
-    type: 'rect', x0: gx - 1.08, x1: gx + 0.52, z0: gz - 1.35, z1: gz + 1.35,
-    y0: PODIUM, y1: PODIUM + 1.6,
-  });
-
-  return guardRig;
+/* A public-facing, non-operational reception vignette. */
+function galleryDesk(batch,M,colliders){
+  const [cx,cz]=[-4.85,10.36];
+  const navy=cachedMaterial({color:0x123e4b,roughness:.49,metalness:.12});
+  const brass=cachedMaterial({color:0x9b7a4a,roughness:.36,metalness:.67});
+  const wood=mat(M,'woodLight','oakLaminate');
+  batch.box(navy,2.81,1.05,.76,cx,.565,cz);
+  batch.box(brass,2.84,.045,.8,cx,.116,cz);
+  batch.box(M.marbleFloor,2.97,.09,.89,cx,1.09,cz);
+  for(let i=0;i<36;i++)
+    batch.box(wood,.038,.86,.048,cx-1.36+.0777*i,.594,cz+.39);
+  batch.box(navy,3.08,2.78,.14,cx,1.42,cz-1.31);
+  batch.box(brass,3.11,.035,.18,cx,2.80,cz-1.31);
+  batch.plane(M.kzMapGlow,2.66,1.33,cx,1.891,cz-1.23);
+  batch.box(brass,1.36,.017,.013,cx,1.116,cz-1.23);
+  plant(batch,M,cx+1.87,.04,cz-.31,1.38);
+  colliders.push({type:'rect',x0:cx-1.54,x1:cx+1.54,z0:cz-1.4,z1:cz+.45,y0:PODIUM,y1:PODIUM+1.27});
 }
 
 /* ============================================================ WAITING AREA (right of entry) */
@@ -2176,12 +998,6 @@ function blockWing(batch, M, colliders) {
     buildBlockRooms(batch, M, colliders, roomsSouth, x0, x1,
       corrCZ + halfCorr, z1, y, lv, Math.PI);
 
-    // Fire cabinets in corridor
-    if (lv === 0) {
-      fireCabinet(batch, M, (x0 + x1) / 2, y, corrCZ - halfCorr + 0.11, 0);
-      fireCabinet(batch, M, x0 + 4, y, corrCZ + halfCorr - 0.11, Math.PI);
-    }
-
     // Paintings in corridor
     for (let i = 0; i < 3; i++) {
       painting(batch, M, x0 + 5 + i * 7, y + 2.0, corrCZ + halfCorr - 0.09, Math.PI);
@@ -2194,32 +1010,32 @@ function getRoomLayoutBlock(level, side) {
   const rooms = [];
   if (level === 0) {
     if (side === 'north') {
-      rooms.push({ label: 'Диспетчерская УМГ', type: 'dispatch', span: 2, open: true });
-      rooms.push({ label: 'АСУ ТП', type: 'office' });
-      rooms.push({ label: 'Серверная', type: 'office' });
+      rooms.push({ label: 'Демонстрационный зал УМГ', type: 'exhibit', span: 2, open: true });
+      rooms.push({ label: 'Галерея 01', type: 'office' });
+      rooms.push({ label: 'Галерея 02', type: 'office' });
     } else {
-      rooms.push({ label: 'Бухгалтерия', type: 'office', span: 2 });
-      rooms.push({ label: 'Касса', type: 'office' });
-      rooms.push({ label: 'Архив', type: 'office' });
+      rooms.push({ label: 'Лекторий', type: 'office', span: 2 });
+      rooms.push({ label: 'Студия 01', type: 'office' });
+      rooms.push({ label: 'Студия 02', type: 'office' });
     }
   } else if (level === 1) {
     if (side === 'north') {
       rooms.push({ label: 'Актовый зал', type: 'assembly', span: 4, open: true });
     } else {
-      rooms.push({ label: 'ПТО', type: 'office' });
-      rooms.push({ label: 'Кадры', type: 'office' });
-      rooms.push({ label: 'Юридический', type: 'office' });
-      rooms.push({ label: 'Снабжение', type: 'office' });
+      rooms.push({ label: 'Зал 01', type: 'office' });
+      rooms.push({ label: 'Зал 02', type: 'office' });
+      rooms.push({ label: 'Зал 03', type: 'office' });
+      rooms.push({ label: 'Зал 04', type: 'office' });
     }
   } else {
     if (side === 'north') {
-      rooms.push({ label: 'Служба ЭХЗ', type: 'office', span: 2 });
-      rooms.push({ label: 'Отдел ОТ и ТБ', type: 'office', span: 2 });
+      rooms.push({ label: 'Мастерская 01', type: 'office', span: 2 });
+      rooms.push({ label: 'Мастерская 02', type: 'office', span: 2 });
     } else {
-      rooms.push({ label: 'Экология', type: 'office' });
-      rooms.push({ label: 'Планирование', type: 'office' });
-      rooms.push({ label: 'Экономика', type: 'office' });
-      rooms.push({ label: 'Канцелярия', type: 'office' });
+      rooms.push({ label: 'Студия 03', type: 'office' });
+      rooms.push({ label: 'Студия 04', type: 'office' });
+      rooms.push({ label: 'Студия 05', type: 'office' });
+      rooms.push({ label: 'Студия 06', type: 'office' });
     }
   }
   return rooms;
@@ -2259,14 +1075,14 @@ function buildBlockRooms(batch, M, colliders, rooms, x0, x1, zNear, zFar, baseY,
     // Blinds & radiator on exterior window wall (zFar)
     const extSign = isNorth ? 1 : -1;
     const extRy = isNorth ? 0 : Math.PI;
-    if (room.type !== 'assembly' && room.type !== 'dispatch') {
+    if (room.type !== 'assembly' && room.type !== 'exhibit') {
       blinds(batch, M, rcx, baseY + 0.95, zFar + extSign * 0.08, Math.min(rw - 1.0, 1.5), 2.0, extRy);
       radiator(batch, M, rcx, baseY, zFar + extSign * 0.15, Math.min(rw - 1.5, 1.0), extRy);
     }
 
     // Furnish room by type
-    if (room.type === 'dispatch' && level === 0) {
-      buildDispatchRoom(batch, M, rx0, rx1, zNear, zFar, baseY);
+    if (room.type === 'exhibit' && level === 0) {
+      buildExhibitionLounge(batch, M, rx0, rx1, zNear, zFar, baseY);
     } else if (room.type === 'assembly' && level === 1) {
       buildAssemblyHall(batch, M, rx0, rx1, zNear, zFar, baseY, colliders);
     } else {
@@ -2277,14 +1093,14 @@ function buildBlockRooms(batch, M, colliders, rooms, x0, x1, zNear, zFar, baseY,
   }
 }
 
-/* ============================================================ DISPATCH ROOM (SCADA) */
-function buildDispatchRoom(batch, M, x0, x1, zNear, zFar, y) {
+/* ============================================================ EXHIBITION LOUNGE (gallery) */
+function buildExhibitionLounge(batch, M, x0, x1, zNear, zFar, y) {
   // Room bounds: x = -33.2..-21.5 (11.7m), z = -7.2..-1.9 (5.3m, cz = -4.55)
   const cz = (zNear + zFar) / 2;
   const zMin = Math.min(zNear, zFar), zMax = Math.max(zNear, zFar);
 
-  // Curved 5-panel glowing SCADA video wall mounted prominently on the SOLID WEST END WALL (facing +X!)
-  const scadaMat = mat(M, 'scadaScreen', 'lampGlow');
+  // Curved 5-panel glowing gallery video wall mounted prominently on the SOLID WEST END WALL (facing +X!)
+  const exhibitMat = mat(M, 'exhibitScreen', 'lampGlow');
   const frameMat = mat(M, 'metalDark');
   const cyanAccent = cachedMaterial({ color: 0x00e8ff, emissive: 0x00d8ff, emissiveIntensity: 1.4, roughness: 0.3 });
   const wallX = x0 + 0.35; // -32.85
@@ -2298,57 +1114,26 @@ function buildDispatchRoom(batch, M, x0, x1, zNear, zFar, y) {
   batch.box(cyanAccent, 0.06, 0.04, totalArcW + 0.24, wallX + 0.02, y + 1.82 + panelH / 2 + 0.09, cz);
   batch.box(cyanAccent, 0.06, 0.04, totalArcW + 0.24, wallX + 0.02, y + 1.82 - panelH / 2 - 0.09, cz);
 
-  // Main wide unified SCADA mnemonic display (crisp full-width readable schematic) + side angled telemetry wings
-  batch.box(scadaMat, 2.85, panelH, 0.04, wallX + 0.06, y + 1.82, cz, Math.PI / 2);
-  // Left & right slightly angled SCADA side screens (concave facing +X into room)
+  // Wide exhibition panel + two angled side displays
+  batch.box(exhibitMat, 2.85, panelH, 0.04, wallX + 0.06, y + 1.82, cz, Math.PI / 2);
+  // Left & right slightly angled gallery side screens (concave facing +X into room)
   for (const sgn of [-1, 1]) {
     const pz = cz + sgn * 1.92;
     const px = wallX + 0.24;
     const pry = Math.PI / 2 + sgn * 0.28;
     batch.box(frameMat, 1.12, panelH + 0.08, 0.07, px - 0.04, y + 1.82, pz, pry);
-    batch.box(scadaMat, 1.04, panelH - 0.04, 0.03, px + 0.01, y + 1.82, pz, pry);
+    batch.box(exhibitMat, 1.04, panelH - 0.04, 0.03, px + 0.01, y + 1.82, pz, pry);
   }
 
-  // 3 Operator Consoles facing the SCADA video wall (-X) in a clean ergonomic arc
-  const consoleZs = [cz - 1.55, cz, cz + 1.55];
-  for (let i = 0; i < 3; i++) {
-    const dz = consoleZs[i];
-    const dx = x0 + 3.85 + (i === 1 ? 0.25 : 0); // subtle arc
-    const cry = i === 0 ? -0.14 : i === 2 ? 0.14 : 0;
-    const m4 = new THREE.Matrix4().compose(
-      new THREE.Vector3(dx, y, dz),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2 + cry, 0)),
-      new THREE.Vector3(1, 1, 1));
-    const prev = pushParent(batch, m4);
-    // Sleek dispatcher console desk
-    batch.box(frameMat, 1.42, 0.72, 0.76, 0, 0.36, 0);
-    batch.box(mat(M, 'woodLight', 'oakLaminate'), 1.48, 0.045, 0.82, 0, 0.745, 0);
-    // Front modesty glow strip
-    batch.box(cyanAccent, 1.25, 0.025, 0.02, 0, 0.64, -0.39);
-    // Dual angled SCADA/telemetry monitors facing operator (+Z local -> +X world)
-    for (const s of [-1, 1]) {
-      batch.box(frameMat, 0.56, 0.34, 0.035, s * 0.31, 1.08, -0.18, -s * 0.14);
-      batch.box(frameMat, 0.07, 0.18, 0.07, s * 0.31, 0.86, -0.18);
-      batch.box(mat(M, 'scadaScreen', 'officeScreen'), 0.50, 0.28, 0.01, s * 0.31, 1.08, -0.16, -s * 0.14);
-    }
-    // Keyboard & mouse
-    batch.box(frameMat, 0.42, 0.018, 0.14, -0.05, 0.775, 0.12);
-    batch.box(frameMat, 0.07, 0.018, 0.11, 0.28, 0.775, 0.12);
-    // Ergonomic operator chair behind console (local +Z)
-    officeChair(batch, M, 0, 0, 0.78, 0);
-    batch.setParent(prev);
-  }
-
-  // Server racks with blinking status LEDs along south corridor wall
-  for (let r = 0; r < 2; r++) {
-    const rx = x0 + 6.4 + r * 0.95;
-    const rz = zMax - 0.55;
-    batch.box(frameMat, 0.72, 2.05, 0.65, rx, y + 1.025, rz);
-    for (let i = 0; i < 9; i++) {
-      const ledColor = i % 3 === 0 ? 0x00ff66 : i % 3 === 1 ? 0x00d8ff : 0xffaa22;
-      batch.box(cachedMaterial({ color: ledColor, emissive: ledColor, emissiveIntensity: 2.0 }),
-        0.045, 0.025, 0.015, rx - 0.18 + (i % 3) * 0.16, y + 0.35 + i * 0.18, rz - 0.33);
-    }
+  // A public exhibition lounge, deliberately unrelated to any office layout.
+  // The central sightline stays open for a view of the broad graphic wall.
+  for(const side of [-1,1]) {
+    const sideZ=cz+1.31*side;
+    armchair(batch,x0+4.1,y,sideZ, -Math.PI/2 + side*.32);
+    armchair(batch,x0+6.0,y,sideZ, -Math.PI/2 + side*.32);
+    coffeeTable(batch,x0+5.15,y,sideZ-side*.67,0);
+    plant(batch,M,x0+2.03,y,cz+1.82*side,1.35);
+    plant(batch,M,x0+7.45,y,cz+1.81*side,1.2);
   }
 
   // Blinds & radiators on north exterior windows
@@ -2357,8 +1142,8 @@ function buildDispatchRoom(batch, M, x0, x1, zNear, zFar, y) {
     radiator(batch, M, bx, y, zMin + 0.16, 1.0, 0);
   }
 
-  // Digital clock above SCADA video wall
-  batch.box(getLabelMat('14:35 · УМГ УРАЛЬСК', 512, 96, '#081b36', '#00f5ff'), 1.3, 0.24, 0.04, wallX + 0.06, y + 3.08, cz, Math.PI / 2);
+  // Title panel above the exhibition wall
+  batch.box(getLabelMat('УМГ  /  УРАЛЬСК', 512, 96, '#081b36', '#00f5ff'), 1.3, 0.24, 0.04, wallX + 0.06, y + 3.08, cz, Math.PI / 2);
 }
 
 /* ============================================================ ASSEMBLY HALL */
@@ -2388,7 +1173,7 @@ function buildAssemblyHall(batch, M, x0, x1, zNear, zFar, y, colliders) {
   batch.box(mat(M, 'icaBanner', 'signBlue'), 3.76, 1.88, 0.03, x0 + 0.12, y + 2.08, cz, Math.PI / 2);
 
   // Flags flanking the ICA banner on stage (angled broadside toward audience!)
-  flag(batch, M, x0 + 0.65, y + 0.14, zMin + 0.55, 0x00b4e8, -Math.PI / 2); // RK
+  flag(batch, M, x0 + 0.65, y + 0.14, zMin + 0.26, 0x00b4e8, -Math.PI / 2); // RK
   flag(batch, M, x0 + 0.65, y + 0.14, zMax - 1.05, 0x0055aa, Math.PI / 2);  // QazaqGaz
   flag(batch, M, x0 + 0.65, y + 0.14, zMax - 0.50, 0x1a4488, Math.PI / 2);  // ICA
 
@@ -2469,7 +1254,7 @@ function buildMeetingRoom(batch, M, cx, cy, cz, ry, roomD, roomL, colliders) {
       // Built-in flip-up monitor facing seat (local side * X)
       batch.box(mat(M, 'metalDark'), 0.03, 0.24, 0.36, side * 0.44, 0.91, sz);
       batch.box(mat(M, 'officeScreen', 'lampGlow'), 0.012, 0.19, 0.31, side * 0.455, 0.91, sz);
-      // Executive chair facing inward toward table (backrest at local +Z -> ry = side * Math.PI/2 puts backrest at +side*X!)
+      // Reading chair facing inward toward table (backrest at local +Z -> ry = side * Math.PI/2 puts backrest at +side*X!)
       officeChair(batch, M, side * 1.28, 0, sz, side * Math.PI / 2);
     }
   }
@@ -2532,8 +1317,8 @@ function buildMeetingRoom(batch, M, cx, cy, cz, ry, roomD, roomL, colliders) {
   batch.setParent(prev);
 }
 
-/* ============================================================ DIRECTOR'S OFFICE (wing, floor 3) */
-function buildDirectorOffice(batch, M, cx, cy, cz, ry, w, d) {
+/* ============================================================ READING ROOM (wing, floor 3) */
+function buildReadingRoom(batch, M, cx, cy, cz, ry, w, d) {
   const m4 = new THREE.Matrix4().compose(
     new THREE.Vector3(cx, cy, cz),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
@@ -2542,7 +1327,7 @@ function buildDirectorOffice(batch, M, cx, cy, cz, ry, w, d) {
   batch.setParent(m4);
 
   // Reception area (first part)
-  // Secretary desk
+  // Reading room host table
   batch.box(mat(M, 'woodLight', 'wood'), 1.4, 0.74, 0.6, -w / 2 + 1.5, 0.37, d / 2 - 1.0);
   batch.box(mat(M, 'officeScreen', 'lampGlow'), 0.44, 0.26, 0.01, -w / 2 + 1.5, 0.98, d / 2 - 1.2);
   officeChair(batch, M, -w / 2 + 1.5, 0, d / 2 - 0.3, Math.PI);
@@ -2551,9 +1336,9 @@ function buildDirectorOffice(batch, M, cx, cy, cz, ry, w, d) {
 
   // Dividing wall
   batch.box(mat(M, 'plasterWall', 'stone'), PART_T, WALL_H, d * 0.6, 0, WALL_H / 2, 0);
-  door(batch, M, 0, 0, Math.PI / 2, { open: true, label: 'Директор' });
+  door(batch, M, 0, 0, Math.PI / 2, { open: true, label: 'Читальный зал' });
 
-  // Director's room (second part)
+  // Reading lounge (second part)
   // L-shaped executive desk (dark walnut)
   batch.box(mat(M, 'walnutDoor', 'wood'), 2.0, 0.76, 0.8, w / 4, 0.38, -d / 4);
   batch.box(mat(M, 'walnutDoor', 'wood'), 0.8, 0.76, 1.2, w / 4 + 1.0, 0.38, -d / 4 + 0.6);
@@ -2712,8 +1497,8 @@ function wingInteriors(batch, M, colliders) {
         // Furnish special rooms
         if (isMeeting) {
           buildMeetingRoom(batch, M, p.x, y, p.z, ry, roomD, rl, colliders);
-        } else if (lv === 2 && side === 1 && room.type === 'director') {
-          buildDirectorOffice(batch, M, p.x, y, p.z, ry, roomD, rl);
+        } else if (lv === 2 && side === 1 && room.type === 'reading') {
+          buildReadingRoom(batch, M, p.x, y, p.z, ry, roomD, rl);
         } else {
           const nDesks = Math.min(3, Math.max(1, Math.round(rl / 4.2)));
           for (let di = 0; di < nDesks; di++) {
@@ -2735,17 +1520,17 @@ function wingInteriors(batch, M, colliders) {
 
 function getWingRoomLayout(level) {
   if (level === 0) return [
-    { label: 'Инженерная', labelL: 'Связь', labelR: 'Метрология', type: 'office' },
-    { label: 'ЛИ', labelL: 'Лаборатория', labelR: 'ГРС-сервис', type: 'office' },
-    { label: 'Склад', type: 'office' },
+    { label: 'Галерея', labelL: 'Галерея 03', labelR: 'Галерея 04', type: 'office' },
+    { label: 'Гостиная', labelL: 'Гостиная 01', labelR: 'Гостиная 02', type: 'office' },
+    { label: 'Библиотека', type: 'office' },
   ];
   if (level === 1) return [
     { label: 'Переговорная', labelR: 'Зал совещаний', type: 'meeting', span: 2, open: true },
-    { label: 'Маркетинг', type: 'office' },
+    { label: 'Зал 05', type: 'office' },
   ];
   return [
-    { label: 'Директор', labelR: 'Кабинет директора', type: 'director', span: 2, open: true },
-    { label: 'Секретариат', type: 'office' },
+    { label: 'Читальный зал', labelR: 'Медиатека', type: 'reading', span: 2, open: true },
+    { label: 'Зал 06', type: 'office' },
   ];
 }
 
@@ -2759,16 +1544,14 @@ export function buildInteriors(scene, M, colliders) {
   if (!M.walnutDoor) M.walnutDoor = new THREE.MeshStandardMaterial({ color: 0x4a2a1a, roughness: 0.5 });
   if (!M.frostedGlass) M.frostedGlass = new THREE.MeshPhysicalMaterial({
     color: 0xddeeff, transparent: true, opacity: 0.4, roughness: 0.5, side: THREE.DoubleSide, depthWrite: false });
-  if (!M.guardDesk) M.guardDesk = new THREE.MeshStandardMaterial({ color: 0xd0d0d4, roughness: 0.6 });
   if (!M.leatherBlack) M.leatherBlack = new THREE.MeshStandardMaterial({ color: 0x1a1a1e, roughness: 0.5 });
   if (!M.oakLaminate) M.oakLaminate = new THREE.MeshStandardMaterial({ color: 0xc8a87a, roughness: 0.65 });
   if (!M.marbleFloor) M.marbleFloor = M.marble;
   if (!M.woodLight) M.woodLight = new THREE.MeshStandardMaterial({ color: 0xb8946a, roughness: 0.5 });
   if (!M.chrome) M.chrome = new THREE.MeshStandardMaterial({ color: 0xe0e0e4, metalness: 0.9, roughness: 0.15 });
-  if (!M.fireRed) M.fireRed = new THREE.MeshStandardMaterial({ color: 0xcc2222, roughness: 0.7 });
   if (!M.officeScreen) M.officeScreen = new THREE.MeshStandardMaterial({ color: 0xd0e8ff, emissive: 0x88bbff, emissiveIntensity: 0.8, roughness: 0.4 });
   if (!M.kzMapGlow) M.kzMapGlow = new THREE.MeshStandardMaterial({ color: 0x1155cc, emissive: 0x1155cc, emissiveIntensity: 0.6, roughness: 0.5 });
-  if (!M.scadaScreen) M.scadaScreen = new THREE.MeshStandardMaterial({ color: 0x0a1a2e, emissive: 0x00ff88, emissiveIntensity: 0.4, roughness: 0.3 });
+  if (!M.exhibitScreen) M.exhibitScreen = new THREE.MeshStandardMaterial({ color: 0x0a1a2e, emissive: 0x00ff88, emissiveIntensity: 0.4, roughness: 0.3 });
   if (!M.painting) M.painting = new THREE.MeshStandardMaterial({ color: 0x8899aa, roughness: 0.8 });
   if (!M.icaBanner) M.icaBanner = new THREE.MeshStandardMaterial({ color: 0x0a4080, roughness: 0.5 });
 
@@ -2788,24 +1571,8 @@ export function buildInteriors(scene, M, colliders) {
   // Elevator shaft + cabin (added to `group` so Y aligns with PODIUM!)
   const elevator = buildElevator(batch, M, group, colliders);
 
-  // Guard post (with live-animated sculpted officer) and waiting area in lobby
-  const guardRig = guardPost(batch, M, colliders, group);
+  galleryDesk(batch,M,colliders);
   waitingArea(batch, M);
-
-  // Glowing green ВЫХОД exit signage suspended cleanly at lobby passages & vestibule doors
-  const chromeMat = mat(M, 'chrome', 'brushedSteel');
-  const addSuspendedExitSign = (x, y, z, ry) => {
-    exitSign(batch, M, x, y, z, ry);
-    batch.cyl(chromeMat, 0.008, 0.008, 0.36, 6, x - Math.cos(ry) * 0.22, y + 0.28, z + Math.sin(ry) * 0.22);
-    batch.cyl(chromeMat, 0.008, 0.008, 0.36, 6, x + Math.cos(ry) * 0.22, y + 0.28, z - Math.sin(ry) * 0.22);
-  };
-  for (let lv = 0; lv < 2; lv++) {
-    const fy = FLOOR[lv];
-    addSuspendedExitSign(-9.4, fy + 2.92, CORR_Z, Math.PI / 2);
-    const ne = polar(41 * DEG, 8.65);
-    addSuspendedExitSign(ne.x, fy + 2.92, ne.z, -41 * DEG);
-  }
-  addSuspendedExitSign(0, 3.55, 17.95, 0);
 
   // Block wing corridors + rooms (all 3 floors)
   blockWing(batch, M, colliders);
@@ -2813,8 +1580,6 @@ export function buildInteriors(scene, M, colliders) {
   // Diagonal wing corridors + rooms (all 3 floors)
   wingInteriors(batch, M, colliders);
 
-  // Turnstiles (sleek optical speed gates with rotary glass wings)
-  const gates = buildTurnstiles(scene, PODIUM, M, colliders);
 
   batch.build(group, { cast: true, receive: true, name: 'interior' });
 
@@ -2829,10 +1594,10 @@ export function buildInteriors(scene, M, colliders) {
     interiorLights.push(l);
   };
 
-  // Entrance lobby: warm reception desk pool, turnstiles/chandelier center, vestibule soffit pool
+  // Entrance lobby: warm reception desk pool, chandelier center, vestibule soffit pool
   addLight(-3.4, 2.75, 10.65, 0xffebd0, 0.36, 12);
   addLight(0, 2.95, 9.6, 0xfff3de, 0.42, 18);
-  addLight(0, 3.25, 16.6, 0xffe8c8, 0.36, 12);
+  addLight(0, 3.04, LAYOUT.gallery.r1 - 1.25, 0xffe8c8, 0.36, 12);
 
   // Rotunda hall across 1st, 2nd, 3rd, 4th floors (staggered around central elevator shaft)
   addLight(0, FLOOR[0] + 2.95, 3.8, 0xfff1dc, 0.40, 18);
@@ -2840,7 +1605,7 @@ export function buildInteriors(scene, M, colliders) {
   addLight(0, FLOOR[2] + 2.95, 3.8, 0xfff4e2, 0.38, 18);
   addLight(0, FLOOR[3] + 2.95, -3.8, 0xfff4e2, 0.36, 18);
 
-  // Floor 1 — Dispatch Center + Block corridor
+  // Floor 1 — Exhibition lounge + Block corridor
   addLight(-27.0, 2.9, -4.55, 0xf2f8ff, 0.38, 18);
   addLight(-15.5, 2.9, CORR_Z, 0xfffaf0, 0.38, 18);
 
@@ -2851,7 +1616,7 @@ export function buildInteriors(scene, M, colliders) {
   // Floor 3 — Block offices & corridor
   addLight(-21.5, FLOOR[2] + 2.9, CORR_Z, 0xfffaf0, 0.40, 22);
 
-  // Wing lights: Floor 1 corridor, Meeting Room (Floor 2), Director's Office (Floor 3)
+  // Wing lights: Floor 1 corridor, Meeting Room (Floor 2), Reading room (Floor 3)
   const wa = W.az, wax = Math.sin(wa), waz = -Math.cos(wa);
   const wnx = Math.cos(wa), wnz = Math.sin(wa);
   const wPt = (s, t) => ({ x: wax * s + wnx * t, z: waz * s + wnz * t });
@@ -2867,62 +1632,10 @@ export function buildInteriors(scene, M, colliders) {
   group.userData.lights = interiorLights;
   scene.add(group);
 
-  // Update function for animations (officer idle breathing/scan, rotary 78° turnstile wings, elevator doors)
-  let elapsed = 0;
-  const maxWingAngle = 78 * DEG;
-  group.update = (dt, playerPos) => {
-    elapsed += dt;
-
-    // Subtle live chest breathing & calm head scan on the security officer
-    if (guardRig) {
-      guardRig.update(dt, elapsed, playerPos);
-    }
-
-    if (!playerPos) return;
-    const localY = playerPos.y - PODIUM;
-    const onFirstFloor = Math.abs(playerPos.y - PODIUM) < 1.5;
-
-    // Reset cabinet indicator textures before checking active lanes
-    for (const g of gates) {
-      for (const im of [g.leftIndMat, g.rightIndMat]) {
-        if (im.map !== g.arrowIdleTex) {
-          im.map = g.arrowIdleTex;
-          im.emissiveMap = g.arrowIdleTex;
-          im.needsUpdate = true;
-        }
-        im.emissiveIntensity = 0.88;
-      }
-    }
-
-    // Animate 1st-floor rotary optical speed-gate wings (±78° pivot) & pulsing cyan lane indicators
-    for (const g of gates) {
-      const dx = playerPos.x - g.x;
-      const pz = playerPos.z - g.z;
-      const dist = Math.hypot(dx, pz);
-      const trigger = onFirstFloor && dist < 2.6 && Math.abs(dx) < 0.72;
-      if (trigger && g.open < 0.15) {
-        g.dir = pz >= 0 ? 1 : -1;
-      }
-      const targetOpen = trigger ? 1 : 0;
-      const rate = trigger ? 7.2 : 4.2;
-      g.open += (targetOpen - g.open) * Math.min(1, dt * rate);
-
-      const swing = g.dir * g.open * maxWingAngle;
-      g.leftPivot.rotation.y = swing;
-      g.rightPivot.rotation.y = -swing;
-
-      if (trigger || g.open > 0.25) {
-        const pulse = 1.05 + 0.25 * Math.sin(elapsed * 6.5);
-        for (const im of [g.leftIndMat, g.rightIndMat]) {
-          if (im.map !== g.arrowActiveTex) {
-            im.map = g.arrowActiveTex;
-            im.emissiveMap = g.arrowActiveTex;
-            im.needsUpdate = true;
-          }
-          im.emissiveIntensity = pulse;
-        }
-      }
-    }
+  group.update=(dt,playerPos)=>{
+    if(!playerPos)return false;
+    let doorsMoving=false;
+    const localY=playerPos.y-PODIUM;
 
     // Elevator door animation based on cabin position and player proximity
     for (const dp of elevator.doorParts) {
@@ -2931,11 +1644,16 @@ export function buildInteriors(scene, M, colliders) {
       const playerNear = Math.hypot(playerPos.x, playerPos.z - (R.core + 0.6)) < 2.0
         && Math.abs(localY - floorY) < 1.0;
       const shouldOpen = cabinAtThisFloor && playerNear;
-      dp.open += ((shouldOpen ? 1 : 0) - dp.open) * Math.min(1, dt * 3);
+      const goal=shouldOpen?1:0;
+      if(Math.abs(goal-dp.open)>.0008){
+        dp.open+=(goal-dp.open)*Math.min(1,dt*3);
+        doorsMoving=true;
+      }else dp.open=goal;
       const doorOff = dp.open * 0.5;
       dp.left.position.x = dp.baseX[0] - doorOff;
       dp.right.position.x = dp.baseX[1] + doorOff;
     }
+    return doorsMoving;
   };
 
   // Expose elevator cabin for controls.js to move (world Y heights matching colliders)

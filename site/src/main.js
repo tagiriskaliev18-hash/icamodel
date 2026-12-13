@@ -1,8 +1,5 @@
-/* Main entry point: WebGLRenderer (AgX + PMREM sky IBL + soft shadows + FogExp2),
-   EffectComposer (UnrealBloomPass threshold 0.92 / strength 0.22 + SMAAPass + OutputPass),
-   building/interior/site/character assembly, time-of-day presets, quality scaling,
-   UI bindings, viewpoints and automation hooks. */
-
+/* UMG Uralsk: adaptive architectural viewer. Heavy interior furnishings, HDR
+ * resources and postprocessing are only allocated when they are needed. */
 import * as THREE from 'three';
 import {
   TIME_MODES, createSky, sunDirection, makeMaterials, updateCachedMaterialsEnv, PODIUM, LAYOUT, loadHDR,
@@ -10,31 +7,39 @@ import {
 import { buildBuilding, buildInteriorShell } from './building.js';
 import { buildInteriors } from './interior.js';
 import { buildSite } from './site.js';
+import { makeSeason } from './seasons.js';
 import { buildCharacter } from './character.js';
 import { createController, VIEWPOINTS } from './controls.js';
 
-/* ---- Postprocessing ---- */
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { N8AOPass } from '../vendor/n8ao/N8AO.js';
-
+// The optional single-file build resolves only its embedded, local assets.
+if(typeof globalThis.uralAssetURL==='function')
+  THREE.DefaultLoadingManager.setURLModifier(globalThis.uralAssetURL);
+const params = new URLSearchParams(location.search);
+const requestedQuality = params.get('quality');
 const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const isMobile = window.innerWidth <= 640 || /iPhone|Android|Mobile/i.test(navigator.userAgent);
+const touchDevice=()=>matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
+let isMobile=touchDevice()||window.innerWidth<=640;
 
 const canvas = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: false, // SMAA replaces native AA for better perf
+  antialias: true, // Native MSAA on economical tiers.
   powerPreference: 'high-performance',
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.95;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+renderer.info.autoReset = false;
+let dirty=true;
+const invalidate=()=>{dirty=true;};
+THREE.DefaultLoadingManager.onLoad=()=>{renderer.shadowMap.needsUpdate=true;invalidate();};
+THREE.DefaultLoadingManager.onProgress=invalidate;
+window.addEventListener('model-ready',invalidate);
+document.addEventListener('visibilitychange',invalidate);
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0xbcd0de, 0.0032);
@@ -53,17 +58,17 @@ envScene.add(envSky.mesh);
 let currentEnvRT = null;
 let outdoorHdrRT = null;
 let indoorHdrRT = null;
-let indoorProbeRT = null;
+
 let lastIndoor = false;
 
-const cubeRT = new THREE.WebGLCubeRenderTarget(256, {
-  generateMipmaps: true,
-  minFilter: THREE.LinearMipmapLinearFilter,
-  type: THREE.HalfFloatType,
-});
-const indoorCubeCam = new THREE.CubeCamera(0.2, 120, cubeRT);
-indoorCubeCam.position.set(0, PODIUM + 2.2, 4.2);
+let interior = null;
+let interiorLights = [];
+let interiorUpdate = null;
 
+let aoPass = null;
+let composer = null;
+let postRequested = false;
+let assetsReady = false;
 const _wingSin = Math.sin(LAYOUT.wing.az);
 const _wingCos = Math.cos(LAYOUT.wing.az);
 function isCameraIndoors(pos) {
@@ -72,7 +77,7 @@ function isCameraIndoors(pos) {
   if (y < PODIUM - 0.5 || y > PODIUM + 16.5) return false;
   const r = Math.hypot(x, z);
   if (r <= 10.8) return true;
-  if (r <= 18.6 && z > -2 && y <= PODIUM + 4.8) return true;
+  if (r <= LAYOUT.gallery.r1 && Math.abs(x)<8.65 && z > 5 && y <= PODIUM + LAYOUT.gallery.h) return true;
   const B = LAYOUT.block;
   if (x >= B.x0 - 0.4 && x <= B.x1 + 0.4 && z >= B.z0 - 0.4 && z <= B.z1 + 0.4) return true;
   const s = x * _wingSin - z * _wingCos;
@@ -92,6 +97,7 @@ function setMaterialsEnv(envTex) {
 }
 
 function applyEnvironment() {
+  invalidate();
   const indoor = isCameraIndoors(camera.position);
   lastIndoor = indoor;
   const mode = TIME_MODES[timeKey || 'day'];
@@ -99,33 +105,86 @@ function applyEnvironment() {
   const isGolden = timeKey === 'golden';
   let envTex = currentEnvRT ? currentEnvRT.texture : null;
   if (indoor) {
-    envTex = indoorProbeRT ? indoorProbeRT.texture : (indoorHdrRT ? indoorHdrRT.texture : envTex);
+    envTex = indoorHdrRT?.texture || envTex;
   } else if (timeKey === 'day' && outdoorHdrRT) {
     envTex = outdoorHdrRT.texture;
   }
   if ('environmentIntensity' in scene) {
-    scene.environmentIntensity = indoor ? (isNight ? 0.45 : 0.72) : 1.0;
+    scene.environmentIntensity = indoor ? (isNight ? 0.48 : 0.74) : .8;
+  }
+  sunLight.intensity=indoor ? .095 :
+    (timeKey==='day'&&season.get()==='winter'?2.62:mode.sunI);
+  if(indoor){
+    hemiLight.color.setHex(0xfff5eb);
+    hemiLight.groundColor.setHex(0xd2cee0);
+  }else{
+    const pale=timeKey==='day'&&season.get()==='winter';
+    hemiLight.color.setHex(pale?0xc4dcff:mode.amb);
+    hemiLight.groundColor.setHex(pale?0xd4def4:mode.ground);
   }
   if (typeof hemiLight !== 'undefined') {
-    hemiLight.intensity = indoor ? (isNight ? 0.14 : isGolden ? 0.18 : 0.26) : mode.ambI;
+    hemiLight.intensity = indoor ? (isNight ? .84 : .94) : (timeKey==='day'&&season.get()==='winter'?1.23:mode.ambI);
   }
-  if (typeof n8aoPass !== 'undefined') {
-    n8aoPass.configuration.intensity = indoor ? 2.9 : 2.5;
-  }
+  if (aoPass) aoPass.configuration.intensity = indoor ? 2.1 : 1.6;
   if (envTex) setMaterialsEnv(envTex);
 }
 
-function captureIndoorProbe() {
-  const probeBase = indoorHdrRT ? indoorHdrRT.texture : (currentEnvRT ? currentEnvRT.texture : null);
-  const prevCharVis = character.root.visible;
-  character.root.visible = false;
-  if (probeBase) setMaterialsEnv(probeBase);
-  indoorCubeCam.update(renderer, scene);
-  const nextProbe = pmrem.fromCubemap(cubeRT.texture);
-  if (indoorProbeRT) indoorProbeRT.dispose();
-  indoorProbeRT = nextProbe;
-  character.root.visible = prevCharVis;
-  applyEnvironment();
+// Native direct lighting uses a small, fixed pool. Adding every interior bulb
+// to every outdoor fragment is both physically misleading and expensive.
+function tuneLights(){
+  if (!interior) return;
+  const bright=timeKey==='night'?12:10;
+  for (const l of interiorLights) {
+    l.intensity = bright*(l.userData.weight??.4);
+    l.distance = l.userData.dist??18;
+    l.decay = 1.6;
+  }
+}
+// Neutral softboxes: a coloured lobby panorama cast a violet floor reflection
+// onto every office. A small studio probe gives shared, balanced lighting.
+function interiorRadiance(){
+  const room=new THREE.Scene();
+  room.background=new THREE.Color(.235,.226,.215);
+  const box=new THREE.BoxGeometry();
+  for(const [x,y,z,w,h,d,color,power] of [
+    [0,4,0,5,.04,3,0xffeedb,2.24],[-6,.6,0,.05,3.2,5,0xdfecfa,1.65],
+    [5,1,1,.05,2.8,2.1,0xfaf7ec,1.26],[0,-3,0,9,.12,8,0xb4a08a,.32],
+    [-1,.7,5,3.5,2.7,.08,0xfaf5e9,1.4],[1,.4,-5,5.2,3.1,.11,0xb3c7d8,.82],
+  ]){
+    const m=new THREE.MeshBasicMaterial({color});
+    m.color.multiplyScalar(power);
+    const obj=new THREE.Mesh(box,m);
+    obj.position.set(x,y,z);
+    obj.scale.set(w,h,d);
+    room.add(obj);
+  }
+  const probe=pmrem.fromScene(room,.035);
+  room.children.forEach(obj=>obj.material.dispose());
+  box.dispose();
+  return probe;
+}
+function ensureInteriors() {
+  if (interior) return;
+  interior = buildInteriors(scene, M, colliders);
+  interiorLights = interior.userData.lights || [];
+  interiorUpdate = interior.update;
+  const ev = interior.userData.elevator;
+  if(ev)controller.setElevatorRef(ev.cabin,ev.doorParts,ev.levels);
+  tuneLights();
+  if(!indoorHdrRT)indoorHdrRT=interiorRadiance();
+  renderer.shadowMap.needsUpdate=true;
+}
+function showInteriors(show){
+  if(show)ensureInteriors();
+  if(!interior)return;
+  if(interior.visible!==show){
+    interior.visible=show;
+    renderer.shadowMap.needsUpdate=true;
+  }
+  for(const lamp of interiorLights)lamp.visible=false;
+  if(!show)return;
+  interiorLights.sort((a,b)=>a.position.distanceToSquared(camera.position)-b.position.distanceToSquared(camera.position));
+  for(let i=0;i<Math.min(4,interiorLights.length);i++)interiorLights[i].visible=true;
 }
 
 function rebuildEnv(mode) {
@@ -152,13 +211,13 @@ sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.camera.near = 10;
 sunLight.shadow.camera.far = 260;
-const D = 72;
+const D = 53;
 sunLight.shadow.camera.left = -D;
 sunLight.shadow.camera.right = D;
 sunLight.shadow.camera.top = D;
 sunLight.shadow.camera.bottom = -D;
-sunLight.shadow.bias = -0.00045;
-sunLight.shadow.normalBias = 0.04;
+sunLight.shadow.bias = -0.00019;
+sunLight.shadow.normalBias = 0.024;
 scene.add(sunLight);
 
 const hemiLight = new THREE.HemisphereLight(0x9fc0e0, 0x6b6458, 0.85);
@@ -170,7 +229,11 @@ for (const [x, y, z, col, dist] of [
   [0, PODIUM + 2.6, 17.2, 0xffe4b8, 24],
   [-11, PODIUM + 2.4, 13.5, 0xffe0aa, 22],
   [11, PODIUM + 2.4, 13.5, 0xffe0aa, 22],
-  [0, PODIUM + 18.2, 11.2, 0x4aa8ff, 22],
+  [0,PODIUM+4.5,22.2,0xffe5ce,11],
+  [-4.4,PODIUM+6.6,14.85,0xffe1bc,23],
+  [4.4,PODIUM+6.6,14.85,0xffe1bc,23],
+  [-22.4,PODIUM+4.34,11.1,0xffe2bc,24],
+  [20.1,PODIUM+5.1,-4.75,0xffedd7,24],
 ]) {
   const l = new THREE.PointLight(col, 0, dist, 1.8);
   l.position.set(x, y, z);
@@ -185,84 +248,102 @@ const colliders = [];
 
 buildBuilding(scene, M, colliders);
 buildInteriorShell(scene, M);
-const interior = buildInteriors(scene, M, colliders);
-const { flagGroup } = buildSite(scene, M, nightLights);
+
+const { flagGroup, spruceBeds } = buildSite(scene, M, nightLights, colliders);
+const season=makeSeason(scene,M,spruceBeds);
+season.set(params.get('season')==='summer' ? 'summer' : 'winter');
 
 const character = buildCharacter();
 character.root.visible = false;
 scene.add(character.root);
 
-/* ---- Resolve interior return contract (Group, or {group, lights, update}) ---- */
-const interiorGroup = interior instanceof THREE.Group ? interior : (interior && interior.group ? interior.group : interior);
-const interiorLights = (interior && interior.lights) ? interior.lights : (interiorGroup && interiorGroup.userData && interiorGroup.userData.lights) || [];
-const interiorUpdate = (interior && typeof interior.update === 'function') ? interior.update : (interiorGroup && interiorGroup.userData && typeof interiorGroup.userData.update === 'function') ? interiorGroup.userData.update : null;
-
-/* --------------------------------------------------------- postprocessing */
-const composer = new EffectComposer(renderer);
-const renderPass = new RenderPass(scene, camera);
-composer.addPass(renderPass);
-
-const n8aoPass = new N8AOPass(scene, camera, window.innerWidth, window.innerHeight);
-n8aoPass.configuration.aoRadius = 1.6;
-n8aoPass.configuration.distanceFalloff = 0.8;
-n8aoPass.configuration.intensity = 2.6;
-n8aoPass.configuration.halfRes = false;
-n8aoPass.configuration.aoSamples = 16;
-n8aoPass.configuration.denoiseSamples = 8;
-n8aoPass.configuration.denoiseRadius = 8;
-n8aoPass.configuration.gammaCorrection = false;
-composer.addPass(n8aoPass);
-
-const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.22,   // strength — subtle, only on bright emissives
-  0.55,   // softer radius
-  1.05    // threshold — avoid sunlit white/glass blowout
-);
-composer.addPass(bloomPass);
-
-const smaaPass = new SMAAPass(window.innerWidth, window.innerHeight);
-composer.addPass(smaaPass);
-
-const outputPass = new OutputPass();
-composer.addPass(outputPass);
-
-/* ----------------------------------------------------------------- quality */
-let quality = isMobile ? 'med' : 'high';
-function setQuality(q) {
-  if (q !== 'high' && q !== 'med' && q !== 'low') return;
-  quality = q;
-  const maxDpr = q === 'high' ? 2 : q === 'med' ? 1.5 : 1;
-  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
-  composer.setSize(window.innerWidth, window.innerHeight);
-  composer.setPixelRatio(dpr);
-
-  n8aoPass.enabled = q !== 'low';
-  n8aoPass.configuration.halfRes = q === 'med';
-  n8aoPass.configuration.aoSamples = q === 'high' ? 16 : 12;
-  renderPass.enabled = !n8aoPass.enabled;
-
-  bloomPass.resolution.set(Math.round(window.innerWidth * dpr), Math.round(window.innerHeight * dpr));
-
-  const shadowRes = q === 'high' ? 2048 : q === 'med' ? 1024 : 512;
-  if (sunLight.shadow.mapSize.x !== shadowRes) {
-    sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-    if (sunLight.shadow.map) {
-      sunLight.shadow.map.dispose();
-      sunLight.shadow.map = null;
+/* Only the HD tier needs a second render target. Avoid giant allocations at a
+ * high monitor DPR. STD and ECO use the same architecture and native MSAA. */
+let quality = ['high','med','low'].includes(requestedQuality) ? requestedQuality :
+  isMobile || navigator.deviceMemory<=4 ? 'low' : 'med';
+let renderDPR=1;
+async function initHD(){
+  if(postRequested || composer) return;
+  postRequested=true;
+  try{
+    const [{EffectComposer},{OutputPass},{SMAAPass},{N8AOPass}]=await Promise.all([
+      import('three/addons/postprocessing/EffectComposer.js'),
+      import('three/addons/postprocessing/OutputPass.js'),
+      import('three/addons/postprocessing/SMAAPass.js'),
+      import('../vendor/n8ao/N8AO.js')
+    ]);
+    if(quality!=='high')return;
+    const rt=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType, samples:0});
+    const pipe=new EffectComposer(renderer,rt);
+    aoPass=new N8AOPass(scene,camera,window.innerWidth,window.innerHeight);
+    const opts=aoPass.configuration;
+    opts.aoRadius = .78;
+    opts.distanceFalloff = .66;
+    opts.intensity = lastIndoor?2.1:1.6;
+    opts.halfRes = true;
+    opts.aoSamples = 12;
+    opts.denoiseSamples = 6;
+    opts.denoiseRadius = 7;
+    opts.gammaCorrection = false;
+    pipe.addPass(aoPass);
+    // Refine fine mullions and entablature edges after the off-screen AO pass.
+    const aa=new SMAAPass(innerWidth,innerHeight);
+    for(const t of [aa.areaTexture,aa.searchTexture]){
+      t?.image?.addEventListener('load',invalidate,{once:true});
     }
+    pipe.addPass(aa);
+    pipe.addPass(new OutputPass());
+    pipe.setPixelRatio(renderDPR);
+    pipe.setSize(window.innerWidth,window.innerHeight);
+    composer=pipe;
+    invalidate();
+  }catch(error){
+    console.warn('HD postprocessing unavailable, retaining native MSAA.',error);
+    setQuality('med');
+  }finally{postRequested=false;}
+}
+function setQuality(q){
+  if(!['high','med','low'].includes(q))return;
+  quality=q;
+  invalidate();
+  const area=innerWidth*innerHeight;
+  const budget=q==='high'?3400000:q==='med'?2100000:960000;
+  const ceiling=q==='high'?1.8:q==='med'?1.45:1.2;
+  renderDPR=Math.min(Math.max(window.devicePixelRatio||1,q==='high'?1.32:q==='med'?1.15:1),ceiling,Math.max(.58,Math.sqrt(budget/area)));
+  renderer.setPixelRatio(renderDPR);
+  renderer.setSize(innerWidth,innerHeight,false);
+  if(q==='high'&&!composer)initHD();
+  if(composer){
+    composer.setPixelRatio(renderDPR);
+    composer.setSize(innerWidth,innerHeight);
   }
+  const res=q==='high'?3072:q==='med'?2048:1024;
+  if(sunLight.shadow.mapSize.x!==res){
+    sunLight.shadow.mapSize.set(res,res);
+    sunLight.shadow.map?.dispose();
+    sunLight.shadow.map=null;
+  }
+  renderer.shadowMap.needsUpdate=true;
   syncUI();
 }
 
 /* ------------------------------------------------------------- time of day */
 let timeKey = null;
-function setTime(key) {
-  const mode = TIME_MODES[key];
+function setSeason(name) {
+  if(!['summer','winter'].includes(name))return;
+  season.set(name);
+  setTime(timeKey||'day',true);
+}
+function setTime(key,force=false) {
+  if(!Object.hasOwn(TIME_MODES,key))return;
+  const winter=season.get()==='winter';
+  const mode = key==='day' && winter ? {
+    ...TIME_MODES.day,sunAz:315,sunEl:25,sunI:2.62,
+    sun:0xfff1dc,ground:0xe9f1fd,amb:0xcedffd,ambI:1.23,
+    zenith:0x134e98,horizon:0xb5cfe9,cloud:.25,haze:.8,exposure:1.08
+  } : TIME_MODES[key];
   if (!mode) return;
-  const skipEnv = (timeKey === null && key === 'day' && currentEnvRT);
+  const skipEnv = (!winter&&!force&&timeKey===null&&key==='day'&&currentEnvRT);
   timeKey = key;
   if (!skipEnv) rebuildEnv(mode);
   const sdir = sunDirection(mode);
@@ -274,6 +355,7 @@ function setTime(key) {
   hemiLight.groundColor.setHex(mode.ground);
   hemiLight.intensity = mode.ambI;
   applyEnvironment();
+  if(!lastIndoor)hemiLight.intensity=mode.ambI;
 
   scene.fog.color.setHex(mode.fog);
   scene.fog.density = mode.fogD;
@@ -281,26 +363,27 @@ function setTime(key) {
 
   const isNight = !!mode.night;
   const isGolden = key === 'golden';
-  const lampPower = isNight ? 18 : isGolden ? 5 : 0;
+  const lampPower = isNight ? 38 : isGolden ? 6 : 0;
   for (const l of nightLights) {
-    l.intensity = lampPower;
+    l.intensity = lampPower * (l.position.z>24 ? .58 : 1);
     l.visible = lampPower > 0;
   }
 
-  const intPower = isNight ? 18 : isGolden ? 14 : 12;
-  for (const l of interiorLights) {
-    l.intensity = intPower * (l.userData.weight ?? 0.40);
-    l.distance = l.userData.dist ?? 20;
-    l.decay = 1.6;
+  tuneLights();
+  renderer.shadowMap.needsUpdate=true;
+  for(const key of ['glassTint','glassBronze','cornerGlass']){
+    const mat=M[key];
+    mat.emissive.setHex(0xffce8a);
+    mat.emissiveIntensity=(key==='glassTint' ? .38 : .17)*(isNight ? .58 : isGolden ? .14 : 0);
   }
-
+  for(let i=0;i<4;i++){
+    const pane=M['officePane'+i];
+    pane.emissive.setHex([0xffd199,0xd0dfeb,0xffcf92,0xeadbc7][i]);
+    pane.emissiveIntensity=[.48,.083,.34,.018][i]*(isNight?1:isGolden?.21:0);
+  }
   if (M.lampGlow) M.lampGlow.emissiveIntensity = isNight ? 1.85 : isGolden ? 1.25 : 0.95;
   if (M.parkLampGlobe) M.parkLampGlobe.emissiveIntensity = isNight ? 1.9 : isGolden ? 1.15 : 0.25;
   if (M.lampPanel) M.lampPanel.emissiveIntensity = isNight ? 1.55 : 1.12;
-
-  // Adjust bloom for time of day
-  bloomPass.strength = isNight ? 0.30 : isGolden ? 0.25 : 0.22;
-
   syncUI();
 }
 
@@ -308,7 +391,13 @@ function setTime(key) {
 const $ = (id) => document.getElementById(id);
 const modeBtns = document.querySelectorAll('[data-mode]');
 const timeBtns = document.querySelectorAll('[data-time]');
-const viewBtns = document.querySelectorAll('[data-view]');
+const views=$('views');
+const modelInfo=$('model-info');
+const seasonBtn=$('btn-season');
+const setPressed=(btn,active)=>{
+  btn.classList.toggle('active',active);
+  btn.setAttribute('aria-pressed',String(!!active));
+};
 const tourBtn = $('btn-tour');
 const qualBtn = $('btn-quality');
 const helpBtn = $('btn-help');
@@ -322,28 +411,61 @@ const mobileElevatorBtn = $('btn-mobile-elevator');
 if (isMobile && helpCard) helpCard.classList.add('hidden');
 
 let controller = null;
+let capturePending=false;
+function capture(){
+  capturePending=true;
+  $('capture-feedback').textContent='Подготовка снимка…';
+  invalidate();
+}
+function saveFrame(){
+  capturePending=false;
+  const label=controller.getState().view||controller.getState().mode;
+  const name=['UMG-Uralsk',label,season.get(),timeKey].join('-')+'.png';
+  canvas.toBlob(blob=>{
+    if(!blob){
+      $('capture-feedback').textContent='Снимок недоступен.';
+      return;
+    }
+    const href=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.download=name;
+    a.href=href;
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(href),30000);
+    $('capture-feedback').textContent='Кадр передан браузеру.';
+  },'image/png');
+}
+$('btn-capture').addEventListener('click',capture);
 
 function syncUI(passedState) {
   const st = passedState || (controller ? controller.getState() : null);
   if (!st) return;
-  modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === st.mode));
-  timeBtns.forEach((b) => b.classList.toggle('active', b.dataset.time === timeKey));
-  if (tourBtn) tourBtn.classList.toggle('active', st.tour && st.mode === 'drone');
-  if (qualBtn) {
-    qualBtn.textContent = quality === 'high' ? 'HD' : quality === 'med' ? 'STD' : 'ECO';
-    qualBtn.title = `Качество графики: ${quality.toUpperCase()}`;
-  }
-  if (helpText) {
-    helpText.innerHTML = st.mode === 'drone'
-      ? '<b>Дрон:</b> WASD — пролёт · Q/E — высота · Shift — быстрее · Мышь — обзор · Колесо — зум'
-      : '<b>Человек:</b> WASD — шаг · Shift — быстрее · Space — прыжок · E — лифт · Клик — захват мыши';
-  }
-  if (mobilePad) {
-    mobilePad.classList.toggle('visible', isMobile && st.mode === 'human');
-  }
-  if (mobileActions) {
-    mobileActions.classList.toggle('visible', isMobile && st.mode === 'human');
-  }
+  modeBtns.forEach(b=>setPressed(b,b.dataset.mode===st.mode&&!st.tour));
+  timeBtns.forEach(b=>setPressed(b,b.dataset.time===timeKey));
+  setPressed(tourBtn,st.tour&&st.mode==='drone');
+  const winter=season.get()==='winter';
+  $('snow-icon').style.display=winter?'':'none';
+  $('leaf-icon').style.display=winter?'none':'';
+  $('season-label').textContent=winter?'Зима':'Лето';
+  seasonBtn.setAttribute('aria-label',winter?'Зима. Переключить на лето':'Лето. Переключить на зиму');
+  seasonBtn.setAttribute('aria-pressed',String(winter));
+  qualBtn.textContent={high:'HD',med:'STD',low:'ECO'}[quality];
+  qualBtn.title='Качество: '+{high:'высокое',med:'стандартное',low:'экономное'}[quality]+'. Переключить';
+  qualBtn.setAttribute('aria-label',qualBtn.title);
+  const walking=st.mode==='human';
+  const touch=touchDevice();
+  views.value=st.view||'';
+  $('view-label').textContent=st.tour?'Облёт':walking?'Прогулка':VIEWPOINTS[st.view]?.label||'Свободный полёт';
+  $('view-scope').textContent=(lastIndoor||['lobby','lift','hall','exhibit','meeting'].includes(st.view))?'Интерьер · эскиз':'Реконструкция';
+  helpText.textContent=touch
+    ? 'Ведите пальцем по сцене для обзора. Двигайтесь джойстиком слева. '+(walking?'Справа расположены кнопки лифта и прыжка.':'Стрелки справа меняют высоту.')
+    : walking?'WASD для ходьбы, Shift для ускорения, пробел для прыжка, E для лифта. Клик захватывает мышь, Esc освобождает её.':'Зажмите мышь для обзора, колесо для приближения. WASD для полёта, Q и E для изменения высоты, Shift для ускорения.';
+  mobilePad.classList.toggle('visible',touch&&!st.tour);
+  mobileActions.classList.toggle('visible',touch&&!st.tour);
+  mobileJumpBtn.textContent=walking?'Прыжок':'↑';
+  mobileElevatorBtn.textContent=walking?'Лифт':'↓';
+  mobileJumpBtn.setAttribute('aria-label',walking?'Прыжок':'Подняться');
+  mobileElevatorBtn.setAttribute('aria-label',walking?'Лифт':'Снизиться');
 }
 
 /* -------------------------------------------------------------- controller */
@@ -351,25 +473,47 @@ controller = createController(camera, canvas, colliders, character, {
   reducedMotion,
   onStateChange: (st) => syncUI(st),
 });
-if (interiorGroup && interiorGroup.userData && interiorGroup.userData.elevator && controller.setElevatorRef) {
-  const ev = interiorGroup.userData.elevator;
-  controller.setElevatorRef(ev.cabin, ev.doorParts, ev.levels);
-}
-
-modeBtns.forEach((b) => b.addEventListener('click', () => controller.setMode(b.dataset.mode)));
-timeBtns.forEach((b) => b.addEventListener('click', () => setTime(b.dataset.time)));
-viewBtns.forEach((b) => b.addEventListener('click', () => {
-  viewBtns.forEach((x) => x.classList.remove('active'));
-  b.classList.add('active');
-  controller.goToViewpoint(b.dataset.view);
+modeBtns.forEach(b=>b.addEventListener('click',()=>{
+  const state=controller.getState();
+  if(state.tour)controller.setTour(false);
+  if(state.mode!==b.dataset.mode)controller.setMode(b.dataset.mode);
 }));
+timeBtns.forEach(b=>b.addEventListener('click',()=>setTime(b.dataset.time)));
+views.addEventListener('change',()=>{
+  controller.goToViewpoint(views.value);
+  views.blur();
+});
+seasonBtn.addEventListener('click',()=>setSeason(season.get()==='winter'?'summer':'winter'));
+$('btn-model').addEventListener('click',()=>{
+  if(document.pointerLockElement)document.exitPointerLock();
+  window.dispatchEvent(new Event('blur'));
+  modelInfo.showModal();
+});
+modelInfo.addEventListener('click',e=>{if(e.target===modelInfo)modelInfo.close();});
+function clean(enabled){
+  document.body.classList.toggle('clean',enabled);
+  $('btn-restore').hidden=!enabled;
+}
+$('btn-clean').addEventListener('click',()=>clean(true));
+$('btn-restore').addEventListener('click',()=>clean(false));
+window.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||modelInfo.open||e.repeat)return;
+  if(e.code==='KeyP')capture();
+  if(e.code==='KeyH')clean(!document.body.classList.contains('clean'));
+  if(e.code==='Escape'){
+    clean(false);
+    helpCard.classList.add('hidden');helpBtn.setAttribute('aria-expanded','false');
+  }
+});
 if (tourBtn) tourBtn.addEventListener('click', () => controller.setTour(!controller.getState().tour));
 if (qualBtn) qualBtn.addEventListener('click', () => {
   const order = ['high', 'med', 'low'];
   setQuality(order[(order.indexOf(quality) + 1) % order.length]);
 });
 if (helpBtn && helpCard) {
-  helpBtn.addEventListener('click', () => helpCard.classList.toggle('hidden'));
+  helpBtn.addEventListener('click',()=>{
+    helpBtn.setAttribute('aria-expanded',String(!helpCard.classList.toggle('hidden')));
+  });
 }
 
 // Mobile virtual joystick
@@ -402,50 +546,42 @@ if (mobilePad) {
   };
   mobilePad.addEventListener('pointerup', endPad);
   mobilePad.addEventListener('pointercancel', endPad);
+  mobilePad.addEventListener('lostpointercapture',endPad);
 }
 
-if (mobileJumpBtn) {
-  mobileJumpBtn.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    e.preventDefault();
-    controller.jump();
+for(const [button,sign] of [[mobileJumpBtn,1],[mobileElevatorBtn,-1]]){
+  button.addEventListener('pointerdown',e=>{
+    e.stopPropagation();e.preventDefault();
+    button.setPointerCapture(e.pointerId);
+    if(controller.getState().mode==='human'){
+      if(sign>0)controller.jump();else controller.useElevator();
+    }else controller.setMobileLift(sign);
   });
-}
-if (mobileElevatorBtn) {
-  mobileElevatorBtn.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    e.preventDefault();
-    controller.useElevator();
-  });
+  for(const action of ['pointerup','pointercancel','lostpointercapture'])
+    button.addEventListener(action,()=>controller.setMobileLift(0));
 }
 
 /* ------------------------------------------------------------------ resize */
 function onResize() {
+  const portrait=camera.aspect<.91;
+  isMobile=touchDevice()||innerWidth<=640;
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  const view=controller.getState().view;
+  if(view&&portrait!==(camera.aspect<.91))controller.goToViewpoint(view,true);
   setQuality(quality);
 }
 window.addEventListener('resize', onResize);
 
 setQuality(quality);
-setTime('day');
+setTime(Object.hasOwn(TIME_MODES,params.get('time')) ? params.get('time') : 'day');
+if(Object.hasOwn(VIEWPOINTS,params.get('view')))controller.goToViewpoint(params.get('view'),true);
 
-// Async dual PMREM HDRI loading + indoor CubeCamera probe capture
-loadHDR('./assets/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr', pmrem)
-  .then((hdr) => {
-    outdoorHdrRT = hdr.renderTarget;
-    applyEnvironment();
-  })
-  .catch(() => {});
-
-const interiorReady = (interiorGroup && interiorGroup.userData && interiorGroup.userData.ready) || Promise.resolve();
-Promise.all([
-  loadHDR('./assets/hdri/newman_lobby_1k.hdr', pmrem).catch(() => null),
-  interiorReady,
-]).then(([hdr]) => {
-  if (hdr) indoorHdrRT = hdr.renderTarget;
-  captureIndoorProbe();
-});
+// CC0 park HDR used only as reflected radiance, not as a literal view of Uralsk.
+loadHDR('./assets/hdri/turning_area_1k.hdr',pmrem)
+  .then(hdr=>{ outdoorHdrRT=hdr.renderTarget; applyEnvironment(); })
+  .catch(()=>{})
+  .finally(()=>{assetsReady=true;renderer.shadowMap.needsUpdate=true;});
 
 /* -------------------------------------------------------------------- loop */
 const flagMeshes = [];
@@ -460,6 +596,9 @@ if (flagGroup) {
 
 let lastT = performance.now();
 let elapsed = 0;
+let lastDraw=-Infinity;
+const lastView=new THREE.Matrix4(), lastProjection=new THREE.Matrix4();
+let drawCount=0;
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -467,16 +606,37 @@ function animate(now) {
   lastT = now;
   elapsed += dt;
 
-  controller.update(dt);
+  if(!modelInfo.open)controller.update(dt);
 
   const nowIndoor = isCameraIndoors(camera.position);
-  if (nowIndoor !== lastIndoor) applyEnvironment();
+  const c=camera.position;
+  const nearDoors=Math.abs(c.x)<11.3&&c.z>3&&c.z<33&&c.y<6;
+  showInteriors(nowIndoor || nearDoors);
+  sky.mesh.position.copy(c);
+  if(nowIndoor!==lastIndoor){
+    applyEnvironment();
+    syncUI();
+  }
 
   // Interior update (pass player position for proximity interactions)
-  if (interiorUpdate) {
-    const playerPos = controller.getPlayerPos ? controller.getPlayerPos() : null;
-    interiorUpdate(dt, playerPos);
+  if (interiorUpdate && interior?.visible) {
+    const playerPos = controller.getState().mode==='human' ? controller.getPlayerPos() : null;
+    if(interiorUpdate(dt, playerPos))invalidate();
   }
+
+  // A still camera shouldn't run the GPU flat out. Keep controls responsive,
+  // and only throttle a stationary scene with small ambient animations.
+  camera.updateMatrix();
+  const moved=!lastView.equals(camera.matrix)||!lastProjection.equals(camera.projectionMatrix);
+  if(!dirty && !moved && !renderer.shadowMap.needsUpdate) {
+    if(reducedMotion||lastIndoor||document.hidden||modelInfo.open)return;
+    if(now-lastDraw < (interior?.visible ? 32 : 48)) return;
+  }
+  lastView.copy(camera.matrix);
+  lastProjection.copy(camera.projectionMatrix);
+  lastDraw=now;
+  dirty=false;
+  drawCount++;
 
   // Subtle cloth wave on flags
   if (!reducedMotion && flagMeshes.length) {
@@ -493,23 +653,26 @@ function animate(now) {
     }
   }
 
-  // Render through the postprocessing composer
-  composer.render(dt);
+  renderer.info.reset();
+  if(composer && quality==='high') composer.render(dt);
+  else renderer.render(scene,camera);
+  if(capturePending)saveFrame();
+  if(!window.__ready) {
+    window.__ready=true;
+    if(loader){
+      loader.classList.add('done');
+      setTimeout(()=>loader.remove(),420);
+    }
+  }
 }
 
 // Hide preloader smoothly
 const loader = $('loader');
-if (loader) {
-  requestAnimationFrame(() => {
-    loader.classList.add('done');
-    setTimeout(() => loader.remove(), 450);
-  });
-}
-
 // Expose automation & diagnostic API
 window.__app = {
   setMode: (m, o) => controller.setMode(m, o),
   setTime: (k) => setTime(k),
+  setSeason: (k) => setSeason(k),
   setQuality: (q) => setQuality(q),
   setTour: (v) => controller.setTour(v),
   goTo: (id, instant = true) => controller.goToViewpoint(id, instant),
@@ -517,15 +680,17 @@ window.__app = {
   setHumanPose: (x, y, z, yaw, pitch, speed = 0) => controller.setHumanPose(x, y, z, yaw, pitch, speed),
   viewpoints: Object.keys(VIEWPOINTS),
   stats: () => ({
+    assetsReady, drawCount, postprocessing:!!composer&&quality==='high',
+    view:controller.getState().view, tour:controller.getState().tour,
+    camera:camera.position.toArray(), indoor:lastIndoor, insideModel:!!interior?.visible,
     calls: renderer.info.render.calls,
     triangles: renderer.info.render.triangles,
     geometries: renderer.info.memory.geometries,
     textures: renderer.info.memory.textures,
     mode: controller.getState().mode,
-    time: timeKey,
+    time: timeKey, season:season.get(),
     quality,
   }),
 };
 
 requestAnimationFrame(animate);
-window.__ready = true;

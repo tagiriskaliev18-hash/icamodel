@@ -12,8 +12,8 @@ export const DEG = Math.PI / 180;
 export const TAU = Math.PI * 2;
 
 /* ------------------------------------------------------------------ layout */
-/* Metres, Y up. +X east, +Z south. The street is to the south (+Z).
-   Levels come straight off the drawings: basement -3.30, 0.000, +3.600, +7.200. */
+/* Local display units (metres). The reference project follows Y-up; neither
+   compass orientation nor dimensions constitute survey results. */
 export const FLOOR = [0, 3.6, 7.2, 10.8];
 /* the entrance floor sits one broad flight above the forecourt */
 export const PODIUM = 1.2;
@@ -24,8 +24,8 @@ export const LAYOUT = {
   rotunda: { r: 10.3, hall: 8.55, core: 1.85, drumTop: 18.2 },
   block:   { x0: -33.6, x1: -9.4, z0: -7.6, z1: 6.6 },
   wing:    { az: 41 * DEG, s0: 4.5, s1: 34.2, half: 7.15 },
-  gallery: { a0: 112, a1: 248, r0: 14.2, r1: 18.6, h: 4.4 },
-  entry:   { az: 180, width: 15.5, steps: 8 },
+  gallery: { a0: 148, a1: 212, r0: 8.55, r1: 16.2, h: 3.78 },
+  entry:   { az: 180, width: 13.8, steps: 8 },
   site:    { x0: -120, x1: 120, z0: -110, z1: 120 },
 };
 
@@ -493,138 +493,34 @@ function makeICABanner() {
   });
 }
 
-function makeKZMapGlow() {
-  return makeCanvasTex(1024, 512, (x, w, h) => {
-    const bg = x.createRadialGradient(w * 0.5, h * 0.45, 40, w * 0.5, h * 0.45, w * 0.55);
-    bg.addColorStop(0, '#0d3b7d'); bg.addColorStop(1, '#061533');
-    x.fillStyle = bg; x.fillRect(0, 0, w, h);
-    // Subtle grid
-    x.strokeStyle = 'rgba(0,180,255,0.14)'; x.lineWidth = 1;
-    for (let i = 0; i <= 16; i++) { x.beginPath(); x.moveTo(i * w / 16, 0); x.lineTo(i * w / 16, h); x.stroke(); }
-    for (let i = 0; i <= 8; i++) { x.beginPath(); x.moveTo(0, i * h / 8); x.lineTo(w, i * h / 8); x.stroke(); }
-    // Glowing Kazakhstan map contour
-    const pts = [[105,215],[180,140],[310,130],[440,85],[595,80],[745,105],[880,175],[915,270],[855,345],[725,365],[570,385],[445,395],[315,365],[220,355],[135,310]];
-    x.shadowColor = '#00ccff'; x.shadowBlur = 24;
-    x.strokeStyle = '#38d8ff'; x.lineWidth = 5;
-    x.fillStyle = 'rgba(24,148,255,0.30)';
-    x.beginPath(); x.moveTo(pts[0][0], pts[0][1]);
-    for (const p of pts) x.lineTo(p[0], p[1]);
-    x.closePath(); x.fill(); x.stroke();
-    // Main trunk gas pipelines
-    x.strokeStyle = '#ffd23f'; x.lineWidth = 4; x.shadowColor = '#ffaa00'; x.shadowBlur = 12;
-    const routes = [
-      [[155,210],[255,235],[375,260],[540,315],[730,335],[865,280]],
-      [[155,210],[220,170],[340,165],[520,180],[690,210]],
-      [[255,235],[260,330],[410,360],[540,315]],
-    ];
-    for (const r of routes) {
-      x.beginPath(); x.moveTo(r[0][0], r[0][1]);
-      for (const p of r) x.lineTo(p[0], p[1]);
-      x.stroke();
+// Exhibition panels: no mock pipe routes, access diagrams or fake live telemetry.
+function galleryPanel(title,sub,accent){
+  return makeCanvasTex(1024,512,(x,w,h)=>{
+    const sky=x.createLinearGradient(0,0,w,h);
+    sky.addColorStop(0,'#092239');sky.addColorStop(1,'#154467');
+    x.fillStyle=sky;x.fillRect(0,0,w,h);
+    x.save();x.translate(805,248);
+    for(let n=0;n<25;n++){
+      x.strokeStyle='rgba(119,218,219,'+(.2+n*.02)+')';
+      x.lineWidth=2;x.beginPath();x.ellipse(0,0,122+n*6,191+n*5,n*.08,0,Math.PI*2);x.stroke();
     }
-    // Compressor station nodes + Uralsk highlight
-    const cities = [
-      [155, 210, 'УРАЛЬСК', true], [255, 235, 'АКТОБЕ', false], [260, 330, 'АТЫРАУ', false],
-      [520, 180, 'АСТАНА', false], [540, 315, 'ШЫМКЕНТ', false], [730, 335, 'АЛМАТЫ', false],
-    ];
-    for (const [cx, cy, name, hi] of cities) {
-      x.fillStyle = hi ? '#00ffaa' : '#00f5ff';
-      x.shadowColor = hi ? '#00ffaa' : '#00f5ff'; x.shadowBlur = 14;
-      x.beginPath(); x.arc(cx, cy, hi ? 10 : 6, 0, TAU); x.fill();
-      x.shadowBlur = 0;
-      x.fillStyle = hi ? '#aaffdd' : '#e6f6ff';
-      x.font = hi ? '700 22px "Segoe UI", Arial' : '600 18px "Segoe UI", Arial';
-      x.textAlign = 'left';
-      x.fillText(name, cx + 14, cy + 6);
-    }
-    x.shadowBlur = 0;
-    x.fillStyle = '#ffffff'; x.textAlign = 'center';
-    x.font = '800 34px "Segoe UI", Arial, sans-serif';
-    x.fillText('ҚАЗАҚСТАН · МАГИСТРАЛЬНЫЕ ГАЗОПРОВОДЫ ICA', w / 2, h * 0.91);
-    x.strokeStyle = 'rgba(80,200,255,0.5)'; x.lineWidth = 4;
-    x.strokeRect(12, 12, w - 24, h - 24);
+    x.restore();
+    x.textAlign='left';x.fillStyle=accent;x.font='600 25px sans-serif';
+    x.fillText('ИНТЕРГАЗ  /  ЦЕНТРАЛЬНАЯ АЗИЯ',58,84);
+    x.fillStyle='#f7f5ec';x.font='600 57px sans-serif';x.fillText(title,56,252);
+    x.font='400 28px sans-serif';x.fillStyle='#c8dde8';x.fillText(sub,58,304);
+    x.fillStyle=accent;x.fillRect(58,405,74,4);
   });
 }
-
-function makeSCADAScreen() {
-  return makeCanvasTex(1024, 512, (x, w, h) => {
-    x.fillStyle = '#071426'; x.fillRect(0, 0, w, h);
-    // Header bar
-    x.fillStyle = '#0d2b52'; x.fillRect(0, 0, w, 58);
-    x.fillStyle = '#00f0ff'; x.fillRect(0, 56, w, 3);
-    // Grid
-    x.strokeStyle = 'rgba(0,160,255,0.16)'; x.lineWidth = 1;
-    for (let i = 0; i < 24; i++) { x.beginPath(); x.moveTo(i * w / 24, 58); x.lineTo(i * w / 24, h); x.stroke(); }
-    for (let i = 1; i < 12; i++) { x.beginPath(); x.moveTo(0, i * h / 12); x.lineTo(w, i * h / 12); x.stroke(); }
-    // Main trunk pipelines (green + cyan active lines)
-    x.lineWidth = 5; x.shadowBlur = 12;
-    x.strokeStyle = '#00ff99'; x.shadowColor = '#00ff99';
-    x.beginPath();
-    x.moveTo(40, 165); x.lineTo(270, 165); x.lineTo(360, 235);
-    x.lineTo(640, 235); x.lineTo(740, 175); x.lineTo(984, 175);
-    x.stroke();
-    x.strokeStyle = '#00d4ff'; x.shadowColor = '#00d4ff';
-    x.beginPath();
-    x.moveTo(40, 325); x.lineTo(240, 325); x.lineTo(340, 375);
-    x.lineTo(660, 375); x.lineTo(760, 305); x.lineTo(984, 305);
-    x.stroke();
-    // Cross-connect bridge
-    x.strokeStyle = '#ffbb33'; x.shadowColor = '#ffbb33'; x.lineWidth = 3;
-    x.beginPath(); x.moveTo(360, 235); x.lineTo(340, 375); x.moveTo(640, 235); x.lineTo(660, 375); x.stroke();
-    // Compressor stations & valves
-    x.shadowBlur = 10;
-    for (const [vx, vy, lbl] of [
-      [270, 165, 'КС-Уральск'], [500, 235, 'КС-Чижа'], [740, 175, 'КС-Джангала'],
-      [240, 325, 'ГРС-1'], [500, 375, 'КС-Тайпак'], [760, 305, 'ГРС-2'],
-    ]) {
-      x.fillStyle = '#0a223a'; x.strokeStyle = '#00ffaa'; x.lineWidth = 3;
-      x.fillRect(vx - 26, vy - 18, 52, 36); x.strokeRect(vx - 26, vy - 18, 52, 36);
-      x.fillStyle = '#ff5544'; x.beginPath(); x.arc(vx, vy, 7, 0, TAU); x.fill();
-      x.shadowBlur = 0; x.fillStyle = '#ffffff'; x.font = '700 16px "Segoe UI", Arial'; x.textAlign = 'center';
-      x.fillText(lbl, vx, vy - 26);
-      x.shadowBlur = 10;
-    }
-    x.shadowBlur = 0;
-    // Live telemetry boxes
-    const boxes = [
-      [50, 82, 'ДАВЛЕНИЕ ВХ', '5.42 МПа', '#00ff99'],
-      [295, 82, 'ДАВЛЕНИЕ ВЫХ', '4.88 МПа', '#00d4ff'],
-      [540, 82, 'РАСХОД ГАЗА', '32.7 тыс.м³/ч', '#ffdd55'],
-      [785, 82, 'ТЕМПЕРАТУРА', '+12.8 °C', '#66eeff'],
-    ];
-    for (const [bx, by, t1, t2, col] of boxes) {
-      x.fillStyle = 'rgba(10,36,68,0.88)'; x.fillRect(bx, by, 200, 56);
-      x.strokeStyle = col; x.lineWidth = 2; x.strokeRect(bx, by, 200, 56);
-      x.fillStyle = '#a0c8e8'; x.font = '600 13px Arial'; x.textAlign = 'left';
-      x.fillText(t1, bx + 12, by + 20);
-      x.fillStyle = col; x.font = '700 22px monospace';
-      x.fillText(t2, bx + 12, by + 46);
-    }
-    // Bottom status bar
-    x.fillStyle = '#0b2242'; x.fillRect(0, h - 44, w, 44);
-    x.fillStyle = '#00ff88'; x.font = '700 18px monospace'; x.textAlign = 'left';
-    x.fillText('● SCADA ONLINE  |  САЦ-УРАЛЬСК  |  РЕЖИМ: ШТАТНЫЙ', 24, h - 16);
-    // Title
-    x.fillStyle = '#ffffff'; x.font = '800 26px "Segoe UI", Arial'; x.textAlign = 'center';
-    x.fillText('УМГ «УРАЛЬСК» — ЦЕНТРАЛЬНАЯ ДИСПЕТЧЕРСКАЯ · МНЕМОСХЕМА', w / 2, 36);
-  });
+function makeKZMapGlow(){
+  return galleryPanel('Орал  /  Уральск','Қазақстан   •   Казахстан','#c7ddb3');
+}
+function makeExhibitScreen(){
+  return galleryPanel('УМГ «Уральск»','Демонстрационный зал','#7ce3d9');
 }
 
 function makeOfficeScreen() {
-  return makeCanvasTex(512, 256, (x, w, h) => {
-    x.fillStyle = '#1a2744'; x.fillRect(0, 0, w, h);
-    x.fillStyle = '#0d6efd'; x.fillRect(0, 0, w, 32);
-    x.fillStyle = '#fff'; x.font = '14px Arial'; x.textAlign = 'left';
-    x.fillText('Excel — Отчёт за квартал.xlsx', 12, 22);
-    // Fake spreadsheet grid
-    x.strokeStyle = 'rgba(255,255,255,0.1)'; x.lineWidth = 1;
-    for (let r = 0; r < 8; r++) for (let c = 0; c < 6; c++) {
-      x.strokeRect(c * w / 6, 36 + r * 26, w / 6, 26);
-    }
-    x.fillStyle = 'rgba(100,180,255,0.3)'; x.fillRect(0, 36, w / 6, 26);
-    x.fillStyle = '#aacfff'; x.font = '11px monospace';
-    for (let r = 0; r < 7; r++) x.fillText(`${(r + 1) * 1234}`, w / 6 + 8, 54 + r * 26);
-  });
+  return galleryPanel('Орал / Уральск','Архитектурная прогулка','#ecd7a4');
 }
 
 function makePainting() {
@@ -711,6 +607,7 @@ export function loadGLB(url) {
     });
   });
   _glbCache.set(url, p);
+  p.catch(() => { if (_glbCache.get(url) === p) _glbCache.delete(url); });
   return p;
 }
 
@@ -809,8 +706,8 @@ export function makeMaterials(env) {
   const travPBR = loadPBRSet('travertine', { repeat: [2, 2], roughRemap: [0.58, 0.78] });
   const granitePBR = loadPBRSet('granite', { repeat: [2, 2], roughRemap: [0.36, 0.54] });
   const graniteDarkPBR = loadPBRSet('granite', { repeat: [2, 2], roughRemap: [0.46, 0.64] });
-  const paverPBR = loadPBRSet('paver', { repeat: [10, 14] });
-  const asphaltPBR = loadPBRSet('asphalt', { repeat: [12, 12] });
+  const paverPBR = loadPBRSet('paver');
+  const asphaltPBR = loadPBRSet('asphalt');
   const marblePBR = loadPBRSet('marble', { repeat: [4, 4], roughRemap: [0.14, 0.22] });
   const neroPBR = loadPBRSet('nero', { repeat: [2, 2], roughRemap: [0.14, 0.28] });
   const walnutDoorPBR = loadPBRSet('walnut', { repeat: [1, 1] });
@@ -820,8 +717,16 @@ export function makeMaterials(env) {
 
   const M = {
     /* ==================== EXTERIOR ==================== */
+    limestone: new THREE.MeshStandardMaterial({
+      color: 0xf5f3ed, map: TEX.stone().map, normalMap: travPBR.normalMap,
+      normalScale: new THREE.Vector2(.095,.095), roughness: .77, roughnessMap: travPBR.roughnessMap,
+      envMapIntensity: .42,
+    }),
+    sash: new THREE.MeshStandardMaterial({color:0x382d29,roughness:.33,metalness:.57,envMapIntensity:.63}),
+    enamel: new THREE.MeshStandardMaterial({color:0x423231,roughness:.21,metalness:.56,envMapIntensity:.71}),
+    reveal: new THREE.MeshStandardMaterial({color:0x999383,roughness:.86,envMapIntensity:.34}),
     plaster: new THREE.MeshStandardMaterial({
-      color: 0xe6dcc0, map: plasterT.map, normalMap: travPBR.normalMap, normalScale: new THREE.Vector2(0.24, 0.24),
+      color: 0xf4e2bd, map: plasterT.map, normalMap: travPBR.normalMap, normalScale: new THREE.Vector2(0.24, 0.24),
       roughness: 0.92, roughnessMap: plasterT.roughness, metalness: 0,
       side: THREE.DoubleSide,
     }),
@@ -841,7 +746,7 @@ export function makeMaterials(env) {
       roughness: 1.0, roughnessMap: graniteDarkPBR.roughnessMap, envMapIntensity: 0.65,
     }),
     paver: new THREE.MeshStandardMaterial({
-      color: 0xe6baa8, map: paverPBR.map, normalMap: paverPBR.normalMap, normalScale: new THREE.Vector2(0.55, 0.55),
+      color: 0xcacfd0, map: paverPBR.map, normalMap: paverPBR.normalMap, normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 1.0, roughnessMap: paverPBR.roughnessMap, envMapIntensity: 0.42,
     }),
     paving: new THREE.MeshStandardMaterial({
@@ -849,7 +754,7 @@ export function makeMaterials(env) {
       roughness: 1.0, roughnessMap: paverPBR.roughnessMap, envMapIntensity: 0.4,
     }),
     brick: new THREE.MeshStandardMaterial({
-      color: 0xd49c8c, map: paverPBR.map, normalMap: paverPBR.normalMap, normalScale: new THREE.Vector2(0.5, 0.5),
+      color: 0xbba99e, map: paverPBR.map, normalMap: paverPBR.normalMap, normalScale: new THREE.Vector2(0.5, 0.5),
       roughness: 1.0, roughnessMap: paverPBR.roughnessMap, envMapIntensity: 0.4,
     }),
     asphalt: new THREE.MeshStandardMaterial({
@@ -857,7 +762,7 @@ export function makeMaterials(env) {
       roughness: 1.0, roughnessMap: asphaltPBR.roughnessMap, envMapIntensity: 0.35,
     }),
     grass: new THREE.MeshStandardMaterial({
-      color: 0x86a06a, map: grassT.map, bumpMap: grassT.bump, bumpScale: 0.4, roughness: 1,
+      color: 0x9ca872, map: grassT.map, bumpMap: grassT.bump, bumpScale: 0.4, roughness: 1,
     }),
     metalDark: new THREE.MeshStandardMaterial({ color: 0x2b2b2d, metalness: 0.85, roughness: 0.42 }),
     metalWhite: new THREE.MeshStandardMaterial({ color: 0xf2f0ea, metalness: 0.35, roughness: 0.45 }),
@@ -930,7 +835,6 @@ export function makeMaterials(env) {
       envMapIntensity: 0.5, side: THREE.DoubleSide, depthWrite: false,
       clearcoat: 0.5, clearcoatRoughness: 0.38,
     }),
-    guardDesk: new THREE.MeshStandardMaterial({ color: 0xd4d8e0, roughness: 0.65, metalness: 0.05, envMapIntensity: 0.35 }),
     leatherBlack: new THREE.MeshStandardMaterial({
       color: 0x22252c, map: leatherT.map, bumpMap: leatherT.bump, bumpScale: 0.08,
       roughness: 1.0, roughnessMap: leatherT.roughness, metalness: 0.04, envMapIntensity: 0.65,
@@ -959,7 +863,6 @@ export function makeMaterials(env) {
     lampPanel: new THREE.MeshStandardMaterial({
       color: 0xffffff, emissive: 0xfff8ea, emissiveIntensity: 1.15, roughness: 0.35,
     }),
-    fireRed: new THREE.MeshStandardMaterial({ color: 0xcc2020, roughness: 0.75 }),
 
     /* Canvas-based textures for interior features — low envMap + clean emissiveMap so graphics stay rich & crisp */
     icaBanner: (() => {
@@ -976,8 +879,8 @@ export function makeMaterials(env) {
         roughness: 0.75, metalness: 0, envMapIntensity: 0.12, side: THREE.DoubleSide,
       });
     })(),
-    scadaScreen: (() => {
-      const tex = makeSCADAScreen();
+    exhibitScreen: (() => {
+      const tex = makeExhibitScreen();
       return new THREE.MeshStandardMaterial({
         map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.88,
         roughness: 0.72, metalness: 0, envMapIntensity: 0.1, side: THREE.DoubleSide,
@@ -1000,20 +903,57 @@ export function makeMaterials(env) {
     clearcoat: 1, clearcoatRoughness: 0.03, ior: 1.52, reflectivity: 0.92,
   });
   M.glassTint = new THREE.MeshPhysicalMaterial({
-    color: 0x6a8898, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.55,
-    envMapIntensity: 2.2, side: THREE.DoubleSide, depthWrite: false,
+    color: 0x45536b, metalness: 0.72, roughness: 0.098, transparent: true, opacity: 0.90,
+    envMapIntensity: .94, side: THREE.DoubleSide, depthWrite: true,
     clearcoat: 1, clearcoatRoughness: 0.03, reflectivity: 1,
   });
+  // Four roller-blind heights prevent uniform orange emission at dusk.
+  // The pattern is illustrative; it does not encode occupancy.
+  for(let i=0;i<4;i++){
+    const pane=M.glassTint.clone();
+    const blind=[.09,.38,.71,.22][i];
+    const map=makeCanvasTex(192,288,(ctx,w,h)=>{
+      const wall=ctx.createLinearGradient(0,0,0,h);
+      wall.addColorStop(0,'#e6edec');
+      wall.addColorStop(.42,'#98a9b0');
+      wall.addColorStop(1,'#738795');
+      ctx.fillStyle=wall;ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#e2d8c7';ctx.fillRect(0,0,w,blind*h);
+      ctx.fillStyle='#545b62';ctx.fillRect(0,blind*h,w,4);
+      for(let j=0;j<blind*h;j+=8){ctx.fillStyle='#8e95982e';ctx.fillRect(0,j,w,2);}
+      ctx.fillStyle='#52535c';ctx.fillRect(0,h-22,w,22);
+      ctx.fillStyle='#eff5fb';ctx.fillRect(24,h*.19,125,5);
+    });
+    pane.name='Окно '+(i+1);
+    pane.emissiveMap=map;
+    pane.map=map;
+    pane.roughness=.074+.018*i;
+    pane.color.setHex([0x617081,0x536473,0x6c7478,0x4f5b69][i]);
+    pane.opacity=.94;
+    M['officePane'+i]=pane;
+  }
   M.glassDark = new THREE.MeshPhysicalMaterial({
     color: 0x2c3a42, metalness: 0.4, roughness: 0.08, transparent: true, opacity: 0.72,
     envMapIntensity: 1.4, side: THREE.DoubleSide,
   });
   M.glassBronze = new THREE.MeshPhysicalMaterial({
-    color: 0x5a4a38, metalness: 0.3, roughness: 0.06, transparent: true, opacity: 0.58,
-    envMapIntensity: 2.0, side: THREE.DoubleSide, depthWrite: false,
+    color: 0x493f3a, metalness: 0.78, roughness: 0.052, transparent: true, opacity: 0.89,
+    envMapIntensity: .90, side: THREE.DoubleSide, depthWrite: true,
     clearcoat: 1, clearcoatRoughness: 0.03, reflectivity: 1,
   });
 
+  M.entryGlass = new THREE.MeshPhysicalMaterial({
+    color:0x445769,metalness:.63,roughness:.073,transparent:true,opacity:.81,
+    envMapIntensity:1.10,side:THREE.DoubleSide,depthWrite:true,
+    clearcoat:.64,clearcoatRoughness:.055,
+  });
+  M.cornerGlass = new THREE.MeshPhysicalMaterial({
+    color:0x735847,roughness:.049,metalness:.79,envMapIntensity:1.54,
+    clearcoat:.72,clearcoatRoughness:.078,transparent:true,opacity:.84,
+    side:THREE.DoubleSide,depthWrite:true,
+  });
+  for(const key of ['paver','brick','paving']) M[key].userData.groundScale=[4.8,2.4];
+  M.asphalt.userData.groundScale=[5,5];
   _cachedEnv = env;
   for (const k of Object.keys(M)) {
     if (M[k].isMeshStandardMaterial || M[k].isMeshPhysicalMaterial) {
@@ -1121,6 +1061,14 @@ export class Batch {
     }
     if (matrix) g.applyMatrix4(matrix);
     if (this.parent) g.applyMatrix4(this.parent);
+    const metric=mat.userData.groundScale;
+    if(metric){
+      const {position:p,uv,normal}=g.attributes;
+      for(let i=0;i<p.count;i++){
+        const up=Math.abs(normal.getY(i))>.5;
+        uv.setXY(i, (Math.abs(normal.getX(i))>.5?p.getZ(i):p.getX(i))/metric[0], (up?-p.getZ(i):p.getY(i))/metric[1]);
+      }
+    }
     if (!this.buckets.has(mat)) this.buckets.set(mat, []);
     this.buckets.get(mat).push(g);
     return this;
@@ -1153,7 +1101,7 @@ export class Batch {
       const merged = mergeAll(geoms);
       if (!merged) continue;
       const mesh = new THREE.Mesh(merged, mat);
-      mesh.castShadow = cast; mesh.receiveShadow = receive;
+      mesh.castShadow = cast && !mat.transparent; mesh.receiveShadow = receive;
       mesh.name = name;
       parent.add(mesh);
       out.push(mesh);
@@ -1217,11 +1165,11 @@ void main() {
   vec3 d = normalize(vDir);
   float h = max(d.y, 0.0);
   vec3 col = mix(uHorizon, uZenith, pow(h, 0.55));
-  col = mix(col, uGround, smoothstep(0.02, -0.16, d.y));
+  col = mix(col, uGround, 1. - smoothstep(-0.16,0.02,d.y));
 
   float sd = max(dot(d, uSunDir), 0.0);
-  col += uSunColor * pow(sd, 1400.0) * 22.0;
-  col += uSunColor * pow(sd, 12.0) * 0.28 * uHaze;
+  col += uSunColor * pow(sd, 23600.0) * 16.0;
+  col += uSunColor * pow(sd, 38.0) * 0.24 * uHaze;
   col += uSunColor * pow(sd, 3.0) * 0.10 * uHaze;
 
   // high cirrus, projected on a virtual plane
@@ -1235,20 +1183,22 @@ void main() {
     col = mix(col, cloudCol, c * uCloud);
   }
   gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 export const TIME_MODES = {
   day: {
     label: 'День',
-    sunEl: 46, sunAz: 152,
-    zenith: 0x2f6fb5, horizon: 0xbfd4e4, ground: 0x9a9a92,
-    sun: 0xfff2dc, sunI: 3.4, amb: 0x9fc0e0, ambI: 0.85,
-    fog: 0xbcd0de, fogD: 0.0032, exposure: 0.95, cloud: 0.55, haze: 1.0,
+    sunEl: 36, sunAz: 224,
+    zenith: 0x135aa1, horizon: 0xaacbeb, ground: 0x9a9a92,
+    sun: 0xfff1df, sunI: 2.98, amb: 0xbcd7ff, ambI: .92,
+    fog: 0xbad0e1, fogD: 0.0048, exposure: .98, cloud: 0.83, haze: 1.0,
     night: false,
   },
   golden: {
     label: 'Золотой час',
-    sunEl: 9, sunAz: 246,
+    sunEl: 16, sunAz: 111,
     zenith: 0x27578f, horizon: 0xf0b079, ground: 0x8d7b6c,
     sun: 0xffb268, sunI: 3.9, amb: 0x8fa6c8, ambI: 0.55,
     fog: 0xe0b48c, fogD: 0.0042, exposure: 1.0, cloud: 0.7, haze: 1.6,
@@ -1257,8 +1207,8 @@ export const TIME_MODES = {
   night: {
     label: 'Ночь',
     sunEl: 38, sunAz: 320,
-    zenith: 0x050a16, horizon: 0x16233c, ground: 0x0a0e15,
-    sun: 0xa8c0e8, sunI: 0.35, amb: 0x24354f, ambI: 0.4,
+    zenith: 0x0b1628, horizon: 0x223555, ground: 0x243043,
+    sun: 0xb9cfe6, sunI: 0.57, amb: 0x587496, ambI: .93,
     fog: 0x101a2c, fogD: 0.0055, exposure: 1.15, cloud: 0.25, haze: 0.4,
     night: true,
   },

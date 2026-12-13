@@ -21,21 +21,35 @@ const _wingPt = (s, t, y) => {
 export const VIEWPOINTS = {
   facade: {
     label: 'Фасад',
-    pos: [24, 13.5, 52],
-    target: [-3, 9.5, 2],
+    pos: [18.7, 7.7, 47.8],
+    target: [-2.6, 8.4, 1.0],
+    portrait: {pos: [11.3,10.2,65], target:[0,9.8,1.4]},
+  },
+  portico: {
+    label: 'Портик',
+    pos: [-13.3, 2.15, 38.4],
+    target: [0, 7.9, 9.2],
+    portrait: {pos: [-6.8,2.4,47.5],target:[0,8.8,11.2]},
+  },
+  rotunda: {
+    label: 'Эркер',
+    pos: [-20.3, 2.15, -37.2],
+    target: [-4.45, 7.9, -5.3],
+    portrait: {pos: [-24.1,4.3,-43.3],target:[-4.0,8.45,-6.6]},
   },
   aerial: {
     label: 'Сверху',
-    pos: [-48, 42, 62],
+    pos: [-41, 43, 55],
+    portrait:{pos:[-57,81,101],target:[0,6,-4]},
     target: [0, 6, -4],
   },
   lobby: {
     label: 'Холл',
-    pos: [2.2, PODIUM + 1.85, 14.4],
+    pos: [.75, PODIUM + 1.71, 13.05],
     target: [-1.4, PODIUM + 1.55, 7.6],
   },
   lift: {
-    label: 'Лифт',
+    label: 'Лестница',
     pos: [5, PODIUM + 5.5, 6],
     target: [0, PODIUM + 4.5, 0],
   },
@@ -49,8 +63,8 @@ export const VIEWPOINTS = {
     pos: _wingPt(12.2, 4.35, PODIUM + 3.6 + 1.92),
     target: _wingPt(26.0, 4.05, PODIUM + 3.6 + 1.52),
   },
-  dispatch: {
-    label: 'Диспетчерская',
+  exhibit: {
+    label: 'Демозал',
     pos: [-23.4, PODIUM + 2.15, -4.55],
     target: [-32.8, PODIUM + 1.55, -4.55],
   },
@@ -106,7 +120,7 @@ export function createController(camera, domElement, colliders, character, opts 
 
   const state = {
     mode: 'drone',
-    tour: !reducedMotion,
+    tour: false, view: null,
     tourT: 0,
     yaw: 0,
     pitch: -0.1,
@@ -126,7 +140,7 @@ export function createController(camera, domElement, colliders, character, opts 
     downType: 'mouse',
     touchId: null,
     keys: new Set(),
-    mobileMove: { x: 0, y: 0 },
+    mobileMove: { x: 0, y: 0 }, mobileLift:0,
     // elevator
     elevatorRiding: false,
     elevatorCurrentLevel: 0,
@@ -172,6 +186,9 @@ export function createController(camera, domElement, colliders, character, opts 
           const rampY = c.y0 + t * (c.y1 - c.y0);
           if (rampY <= curY + 0.85) h = Math.max(h, rampY);
         }
+      } else if (c.type === 'floorSector') {
+        const angle=(Math.atan2(x,-z)*180/Math.PI+360)%360;
+        if(angle>=c.a0&&angle<=c.a1&&Math.hypot(x,z)<=c.r&&c.y<=curY+.65)h=Math.max(h,c.y);
       } else if (c.type === 'floorCircle') {
         if (Math.hypot(x - c.x, z - c.z) <= c.r) {
           if (c.y <= curY + 0.65) h = Math.max(h, c.y);
@@ -527,6 +544,8 @@ export function createController(camera, domElement, colliders, character, opts 
   function setMode(mode, spawnOpts) {
     if (mode !== 'drone' && mode !== 'human') return;
     state.mode = mode;
+    state.view = null;
+    state.mobileMove.x=0; state.mobileMove.y=0;state.mobileLift=0;
     state.trans = null;
     state.vel.set(0, 0, 0);
     state.elevatorRiding = false;
@@ -539,14 +558,14 @@ export function createController(camera, domElement, colliders, character, opts 
         if (spawnOpts.yaw !== undefined) state.yaw = spawnOpts.yaw;
         if (spawnOpts.pitch !== undefined) state.pitch = spawnOpts.pitch;
       } else {
-        const nearHall = Math.hypot(camera.position.x, camera.position.z) < 8.0 && camera.position.y < PODIUM + 4.5;
+        const nearHall = Math.hypot(camera.position.x, camera.position.z) < 15.3 && camera.position.y < PODIUM + 3.2 && camera.position.z>1;
         if (nearHall) {
           state.feet.set(camera.position.x, PODIUM, camera.position.z);
           state.pitch = clamp(state.pitch, -1.45, 1.2);
         } else {
-          state.feet.set(0, 0, 27.5);
+          state.feet.set(0, .10, 28.8);
           state.yaw = 0;
-          state.pitch = 0.04;
+          state.pitch = 0.245;
         }
       }
       resolveCollisions(state.feet, state.feet.y);
@@ -561,13 +580,14 @@ export function createController(camera, domElement, colliders, character, opts 
       if (document.pointerLockElement === domElement) {
         try { document.exitPointerLock(); } catch { /* ignore */ }
       }
-      if (camera.position.y < 3.0) camera.position.y = 4.5;
+      // Preserve the eye position when switching off walking, including indoors.
     }
     onStateChange(getState());
   }
 
   function setTour(enabled) {
     state.tour = !!enabled;
+    state.view = null;
     if (state.tour) {
       if (state.mode !== 'drone') setMode('drone');
       state.trans = null;
@@ -576,13 +596,19 @@ export function createController(camera, domElement, colliders, character, opts 
   }
 
   function goToViewpoint(id, instant = false) {
-    const vp = VIEWPOINTS[id];
-    if (!vp) return;
+    if(!Object.hasOwn(VIEWPOINTS,id))return;
+    const entry = VIEWPOINTS[id];
+    const vp = camera.aspect < .91 && entry.portrait ? entry.portrait : entry;
     if (state.mode !== 'drone') setMode('drone');
     state.tour = false;
+    state.view=id;
+    state.vel.set(0,0,0);
     const toPos = new THREE.Vector3(...vp.pos);
     const toTgt = new THREE.Vector3(...vp.target);
-    if (instant || reducedMotion) {
+    const interiorView=!['facade','portico','aerial','rotunda'].includes(id);
+    // Use a clean cut between the interior and exterior rather than a
+    // camera that tunnels through the cornice or floors during a preset switch.
+    if (instant || reducedMotion || interiorView || Math.hypot(camera.position.x,camera.position.z)<19 || id==='rotunda' || (camera.position.z<0 && id!=='aerial')) {
       camera.position.copy(toPos);
       syncAnglesFromLook(toPos, toTgt);
       applyCameraAngles();
@@ -604,6 +630,7 @@ export function createController(camera, domElement, colliders, character, opts 
 
   function lookAt(px, py, pz, tx, ty, tz) {
     state.tour = false;
+    state.view=null;
     state.trans = null;
     camera.position.set(px, py, pz);
     syncAnglesFromLook(camera.position, new THREE.Vector3(tx, ty, tz));
@@ -628,6 +655,7 @@ export function createController(camera, domElement, colliders, character, opts 
   function getState() {
     return {
       mode: state.mode,
+      view: state.view,
       tour: state.tour,
       pointerLocked: state.pointerLocked,
     };
@@ -639,14 +667,19 @@ export function createController(camera, domElement, colliders, character, opts 
 
   /* --------------------------------------------------------------- events */
   function onKeyDown(e) {
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA'||e.target.tagName==='SELECT')) return;
+    if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return;
     const code = e.code;
+    if(e.repeat && ['KeyT','KeyV','Space'].includes(code))return;
+    if(code==='Space'&&e.target?.tagName==='BUTTON'&&e.target.matches(':focus-visible'))return;
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       if (code === 'KeyE' && state.mode === 'human') {
         // Try using elevator
         tryUseElevator();
         return;
       }
+      if(state.view){state.view=null;onStateChange(getState());}
+      if(code==='Space')e.preventDefault();
       state.keys.add(code);
       if (state.tour) {
         state.tour = false;
@@ -665,7 +698,9 @@ export function createController(camera, domElement, colliders, character, opts 
     if (code === 'Digit4') goToViewpoint('lift');
     if (code === 'Digit5') goToViewpoint('hall');
     if (code === 'Digit6') goToViewpoint('meeting');
-    if (code === 'Digit7') goToViewpoint('dispatch');
+    if (code === 'Digit7') goToViewpoint('exhibit');
+    if (code === 'Digit8') goToViewpoint('portico');
+    if (code === 'Digit9') goToViewpoint('rotunda');
     if (code === 'KeyV') setMode(state.mode === 'drone' ? 'human' : 'drone');
     if (code === 'KeyT') setTour(!state.tour);
   }
@@ -677,6 +712,7 @@ export function createController(camera, domElement, colliders, character, opts 
 
   function onPointerDown(e) {
     if (e.button !== 0) return;
+    if(state.view){state.view=null;onStateChange(getState());}
     if (state.tour) {
       state.tour = false;
       onStateChange(getState());
@@ -714,6 +750,7 @@ export function createController(camera, domElement, colliders, character, opts 
       return;
     }
     if (!state.dragging) return;
+    if(state.touchId!==null && e.pointerId!==state.touchId)return;
     const dx = e.clientX - state.lastX;
     const dy = e.clientY - state.lastY;
     state.lastX = e.clientX;
@@ -730,6 +767,7 @@ export function createController(camera, domElement, colliders, character, opts 
   }
 
   function onWheel(e) {
+    if(state.view){state.view=null;onStateChange(getState());}
     if (state.mode !== 'drone') return;
     if (state.tour) {
       state.tour = false;
@@ -757,7 +795,17 @@ export function createController(camera, domElement, colliders, character, opts 
   document.addEventListener('pointerlockchange', onPointerLockChange);
 
   goToViewpoint('facade', true);
-  state.tour = !reducedMotion;
+  state.tour = false;
+  window.addEventListener('pointercancel',onPointerUp);
+  window.addEventListener('blur',()=>{
+    state.dragging=false;
+    state.touchId=null;
+    state.keys.clear();
+    state.mobileMove.x=0;
+    state.mobileMove.y=0;
+    state.mobileLift=0;
+    state.vel.set(0,0,0);
+  });
 
   /* --------------------------------------------------------------- update */
   function update(dt) {
@@ -793,11 +841,15 @@ export function createController(camera, domElement, colliders, character, opts 
         if (state.keys.has('KeyA') || state.keys.has('ArrowLeft')) move.sub(right);
         if (state.keys.has('KeyE')) move.y += 1;
         if (state.keys.has('KeyQ')) move.y -= 1;
+        move.y+=state.mobileLift;
         if (state.mobileMove.x || state.mobileMove.y) {
           move.addScaledVector(fwd, state.mobileMove.y);
           move.addScaledVector(right, state.mobileMove.x);
         }
-        if (move.lengthSq() > 0) move.normalize().multiplyScalar(speed);
+        if (move.lengthSq() > 0) {
+          const magnitude=Math.min(1,move.length());
+          move.normalize().multiplyScalar(speed*magnitude);
+        }
         state.vel.lerp(move, Math.min(1, dt * 8));
         camera.position.addScaledVector(state.vel, dt);
         camera.position.x = clamp(camera.position.x, -110, 110);
@@ -857,7 +909,7 @@ export function createController(camera, domElement, colliders, character, opts 
     }
 
     const horizSpeed = Math.hypot(state.vel.x, state.vel.z);
-    const bobY = state.grounded && horizSpeed > 0.2
+    const bobY = !reducedMotion && state.grounded && horizSpeed > 0.2
       ? Math.sin(performance.now() * 0.011) * Math.min(0.035, horizSpeed * 0.008)
       : 0;
     camera.position.set(state.feet.x, state.feet.y + EYE_H + bobY, state.feet.z);
@@ -867,12 +919,20 @@ export function createController(camera, domElement, colliders, character, opts 
   function setMobileMove(x, y) {
     state.mobileMove.x = clamp(x, -1, 1);
     state.mobileMove.y = clamp(y, -1, 1);
-    if ((x || y) && state.tour) {
+    if ((x || y) && (state.tour||state.view)) {
+      state.view=null;state.trans=null;
       state.tour = false;
       onStateChange(getState());
     }
   }
 
+  function setMobileLift(v){
+    state.mobileLift=clamp(v,-1,1);
+    if(v && (state.tour||state.view)){
+      state.view=null; state.trans=null; state.tour=false;
+      onStateChange(getState());
+    }
+  }
   function jump() {
     if (state.mode === 'human' && state.grounded && !state.elevatorRiding) {
       state.vy = JUMP_V;
@@ -887,7 +947,7 @@ export function createController(camera, domElement, colliders, character, opts 
     goToViewpoint,
     lookAt,
     setHumanPose,
-    setMobileMove,
+    setMobileMove, setMobileLift,
     jump,
     useElevator: tryUseElevator,
     getState,
